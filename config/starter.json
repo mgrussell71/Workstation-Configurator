@@ -747,7 +747,7 @@
       "name": "Remove Desktop from This PC",
       "category": "This PC folders",
       "requires": "explorer",
-      "notes": "Deletes the Desktop entries from This PC (64-bit and 32-bit views). Off puts the original Windows entries back.",
+      "notes": "Hides the Desktop shortcut that File Explorer shows under This PC (64-bit and 32-bit views). Your Desktop folder and its files are not touched, and Desktop stays in the navigation pane and Quick access. To change where Desktop is stored, use \"Redirect the Desktop folder\" on the Folders tab. Off shows the shortcut again.",
       "offOps": [
         {
           "action": "set",
@@ -795,7 +795,7 @@
       "name": "Remove Documents from This PC",
       "category": "This PC folders",
       "requires": "explorer",
-      "notes": "Deletes the Documents entries from This PC (64-bit and 32-bit views). Off puts the original Windows entries back.",
+      "notes": "Hides the Documents shortcut that File Explorer shows under This PC (64-bit and 32-bit views). Your Documents folder and its files are not touched, and Documents stays in the navigation pane and Quick access. To change where Documents is stored, use \"Redirect the Documents folder\" on the Folders tab. Off shows the shortcut again.",
       "offOps": [
         {
           "action": "set",
@@ -879,7 +879,7 @@
       "name": "Remove Downloads from This PC",
       "category": "This PC folders",
       "requires": "explorer",
-      "notes": "Deletes the Downloads entries from This PC (64-bit and 32-bit views). Off puts the original Windows entries back.",
+      "notes": "Hides the Downloads shortcut that File Explorer shows under This PC (64-bit and 32-bit views). Your Downloads folder and its files are not touched, and Downloads stays in the navigation pane and Quick access. To change where Downloads is stored, use \"Redirect the Downloads folder\" on the Folders tab. Off shows the shortcut again.",
       "offOps": [
         {
           "action": "set",
@@ -963,7 +963,7 @@
       "name": "Remove Music from This PC",
       "category": "This PC folders",
       "requires": "explorer",
-      "notes": "Deletes the Music entries from This PC (64-bit and 32-bit views). Off puts the original Windows entries back.",
+      "notes": "Hides the Music shortcut that File Explorer shows under This PC (64-bit and 32-bit views). Your Music folder and its files are not touched, and Music stays in the navigation pane and Quick access. To change where Music is stored, use \"Redirect the Music folder\" on the Folders tab. Off shows the shortcut again.",
       "offOps": [
         {
           "action": "set",
@@ -1047,7 +1047,7 @@
       "name": "Remove Pictures from This PC",
       "category": "This PC folders",
       "requires": "explorer",
-      "notes": "Deletes the Pictures entries from This PC (64-bit and 32-bit views). Off puts the original Windows entries back.",
+      "notes": "Hides the Pictures shortcut that File Explorer shows under This PC (64-bit and 32-bit views). Your Pictures folder and its files are not touched, and Pictures stays in the navigation pane and Quick access. To change where Pictures is stored, use \"Redirect the Pictures folder\" on the Folders tab. Off shows the shortcut again.",
       "offOps": [
         {
           "action": "set",
@@ -1131,7 +1131,7 @@
       "name": "Remove Videos from This PC",
       "category": "This PC folders",
       "requires": "explorer",
-      "notes": "Deletes the Videos entries from This PC (64-bit and 32-bit views). Off puts the original Windows entries back.",
+      "notes": "Hides the Videos shortcut that File Explorer shows under This PC (64-bit and 32-bit views). Your Videos folder and its files are not touched, and Videos stays in the navigation pane and Quick access. To change where Videos is stored, use \"Redirect the Videos folder\" on the Folders tab. Off shows the shortcut again.",
       "offOps": [
         {
           "action": "set",

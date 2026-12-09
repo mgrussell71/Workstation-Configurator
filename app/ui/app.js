@@ -13,6 +13,8 @@
   const FOLDERS = [['Desktop', 'Desktop'], ['Documents', 'Documents'], ['Downloads', 'Downloads'], ['Pictures', 'Pictures'], ['Music', 'Music'],
     ['Videos', 'Videos'], ['Favorites', 'Favorites'], ['SavedGames', 'Saved Games'], ['Links', 'Links'], ['Contacts', 'Contacts'], ['Searches', 'Searches']];
   const PER_PC = ' - %MACHINE%';
+  // Folders that File Explorer also lists as shortcuts under This PC (hidden by the "Remove X from This PC" items).
+  const THIS_PC_SHORTCUTS = ['Desktop', 'Documents', 'Downloads', 'Pictures', 'Music', 'Videos'];
   const REQUIRES = { none: 'Nothing', explorer: 'Explorer restart', signout: 'Sign out', reboot: 'Reboot' };
   const REQ_RANK = { none: 0, explorer: 1, signout: 2, reboot: 3 };
   const STATUS = { applied: 'Applied', partial: 'Partly applied', notApplied: 'Not applied', error: 'Error', empty: 'No operations', unsupported: 'Unsupported' };
@@ -1278,7 +1280,10 @@
     const label = folderLabel(key);
     return {
       id: 'fld-' + key.toLowerCase(), type: 'folder', name: `Redirect the ${label} folder`, category: 'Folders', requires: 'signout',
-      notes: `On moves ${label} to the folder set on the Folders tab. Off puts it back in the user profile (%USERPROFILE%\\${label}), the Windows default.`,
+      notes: `Changes where Windows keeps your ${label} folder. On points it at the target set on the Folders tab; ` +
+        `applying asks whether to move, copy or leave the files already there. Off points it back to %USERPROFILE%\\${label}, the Windows default. ` +
+        'Sign out and back in afterwards.' +
+        (THIS_PC_SHORTCUTS.includes(key) ? ` This does not change the ${label} shortcut under This PC; to hide that, use "Remove ${label} from This PC".` : ''),
       ops: [{ action: 'folder', folder: key, path: `%ROOT%\\${label}` }],
       offOps: [{ action: 'folder', folder: key, path: `%USERPROFILE%\\${label}` }]
     };
@@ -1346,7 +1351,8 @@
         <td class="actions">${toggleHtml(it, st)}</td></tr>`;
     }
     h += '</tbody></table>';
-    h += '<p class="muted small">On redirects the folder; Off puts it back in the user profile. Applying asks what to do with the files already in the old folder. Signing out and back in makes every app pick up the change. These folders are also in the Library (category Folders), so profiles can include them.</p>';
+    h += '<p class="muted small">On redirects the folder; Off puts it back in the user profile. Applying asks what to do with the files already in the old folder. Signing out and back in makes every app pick up the change. These folders are also in the Library (category Folders), so profiles can include them.</p>' +
+      '<p class="muted small">Redirecting changes where a folder is stored, not what File Explorer shows. To hide the Desktop, Documents, Downloads, Music, Pictures or Videos shortcuts under This PC, use the "Remove ... from This PC" items in the Library (category This PC folders). The two work independently.</p>';
     box.innerHTML = h;
   }
 
