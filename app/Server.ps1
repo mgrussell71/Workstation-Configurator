@@ -28,6 +28,7 @@ $AppRoot = Split-Path $AppDir -Parent
 . (Join-Path $AppDir 'lib\RegistryEngine.ps1')
 . (Join-Path $AppDir 'lib\PowerEngine.ps1')
 . (Join-Path $AppDir 'lib\FolderEngine.ps1')
+. (Join-Path $AppDir 'lib\Updater.ps1')
 if ($TestFolderKey) {
     if ($TestFolderKey -notmatch '^HKCU\\Software\\WorkstationConfiguratorTest(\\|$)') { throw '-TestFolderKey must be under HKCU\Software\WorkstationConfiguratorTest.' }
     $script:WcUsfKey = "$TestFolderKey\User Shell Folders"
@@ -230,6 +231,9 @@ function Get-WcInfo {
         hkcuRedirected  = [bool]$script:WcUserSid
         configDir       = $ConfigDir
         stateDir        = $StateDir
+        stateName       = (Split-Path $StateDir -Leaf)
+        version         = (Get-WcAppVersion $AppDir)
+        devCheckout     = (Test-WcDevCheckout $AppRoot)
         psVersion       = $PSVersionTable.PSVersion.ToString()
         languageMode    = $ExecutionContext.SessionState.LanguageMode.ToString()
         os              = $script:OsCaption
@@ -612,6 +616,12 @@ function Invoke-WcRequest($Ctx) {
                 $file = Join-Path $LogDir $name
                 if (-not $name -or -not (Test-Path -LiteralPath $file -PathType Leaf)) { Send-WcJson $res 404 @{ error = 'Log not found' } }
                 else { Send-WcBytes $res 200 ([IO.File]::ReadAllBytes($file)) 'text/plain; charset=utf-8' }
+            }
+            'GET /api/update/check' { Send-WcJson $res 200 (Get-WcUpdateStatus $AppRoot $StateDir ([string]$req.QueryString['mode'])) }
+            'POST /api/update/settings' { Send-WcJson $res 200 (Set-WcUpdateSettings $StateDir $body) }
+            'POST /api/update/apply' {
+                Write-Host "  Installing update $([string]$body.sha)"
+                Send-WcJson $res 200 (Install-WcUpdate $AppRoot ([string]$body.sha))
             }
             'POST /api/restart' { Send-WcJson $res 200 @{ ok = $true }; Start-WcRestart }
             'POST /api/shutdown' { $script:Running = $false; Send-WcJson $res 200 @{ ok = $true } }

@@ -263,3 +263,10 @@ h3.fphead { margin: 14px 0 6px; font-size: 14px; }
 .fplan { border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; margin-bottom: 8px; display: flex; flex-direction: column; gap: 4px; }
 .fplan .banner { margin: 4px 0 0; }
 ul.warnlist { margin: 2px 0 0 18px; padding: 0; color: var(--warn); font-size: 13px; }
+
+/* Updates */
+footer .sep { margin: 0 8px; color: var(--border); }
+footer button.link { font-size: 12px; padding: 0; }
+ul.changes { margin: 4px 0 8px; padding-left: 20px; max-height: 40vh; overflow: auto; }
+ul.changes li { margin-bottom: 6px; }
+.prewrap { white-space: pre-wrap; }

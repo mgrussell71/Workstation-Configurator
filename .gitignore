@@ -9,3 +9,7 @@ config-path.txt
 
 # Your personal library - the repo ships config/starter.json instead
 config/config.json
+
+# Updater: backups of replaced versions, and the installed-version stamp
+/backups/
+app/version.json

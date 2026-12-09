@@ -22,6 +22,23 @@ Options (pass to `Start.cmd`):
 | `-BrowserTab` | Open in your default browser as a normal tab instead of an Edge app window. |
 | `-ConfigDir "D:\path"` | Use a different config folder for this run. |
 
+## Updates
+
+The app checks this repository once a day. When there is a new release, a bar appears at the top:
+**See what's new**, then **Update now**.
+- Only the app files are replaced (`app\`, `Start.cmd`, `README.md`, `LICENSE`, `config\starter.json`).
+  Your library (`config.json`), profiles, undo data and logs are never touched.
+- A zip of the version being replaced is saved in `backups\` first (the newest 5 are kept). To go
+  back, quit the app and unzip one over the folder.
+- The app restarts by itself with the new version.
+- Check any time by clicking the version in the footer. Untick **Check for updates automatically**
+  there to stop the daily check (this is saved per PC).
+- A copy downloaded from GitHub as a zip shows *version unknown* until its first update.
+- A git checkout (a development copy) is never updated by the app: use `git pull`.
+
+The app talks to GitHub only for this (`api.github.com` to list releases, `codeload.github.com` to
+download one), and sends nothing about you or your PC.
+
 ## Where your settings live
 
 ```
@@ -163,7 +180,18 @@ node tests\regparse.test.js                      # .reg parser + parse-only pass
 # API test: start a server first, then
 powershell -File app\Server.ps1 -Port 18765 -Token testtoken123 -ConfigDir $env:TEMP\wc-test -TestFolderKey HKCU\Software\WorkstationConfiguratorTest\Folders
 powershell -File tests\Test-ServerApi.ps1
+powershell -File tests\Test-Updater.ps1          # offline; add -Online to also download and install the latest release into a temp copy
 ```
+
+## Releases (for contributors)
+
+Every push to `main` that changes anything under `app\` **is a release**: every installed copy is
+offered it, and the commit messages since a copy's version are shown as "What's new". So:
+- Write commit messages for the people using the app, and push to `main` only what is ready to ship.
+  Changes outside `app\` (docs, tests) are not offered as updates.
+- Never rename or remove a field of `config.json` without a migration in `normalizeConfig()` in
+  `app\ui\app.js` (raise `schemaVersion`). New fields need defaults so older libraries keep working.
+- Never put personal data in the repo: your own library is `config\config.json`, which git ignores.
 
 ## Roadmap (Phase 2)
 

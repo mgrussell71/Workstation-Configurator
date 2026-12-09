@@ -163,11 +163,12 @@
     finally { $('#busy').hidden = true; }
   }
 
-  function confirmDialog(title, html, okLabel, danger) {
+  function confirmDialog(title, html, okLabel, danger, noCancel) {
     return new Promise(resolve => {
       const d = $('#confirmDlg');
       $('#cfTitle').textContent = title;
       $('#cfBody').innerHTML = html;
+      $('#cfCancel').hidden = !!noCancel;
       const ok = $('#cfOk');
       ok.textContent = okLabel || 'OK';
       ok.className = danger ? 'primary danger-bg' : 'primary';
@@ -341,7 +342,83 @@
     if (!i.isAdmin) w.push('The server is not running as administrator, so changes under HKLM will fail. Restart with Start.cmd and approve the UAC prompt.');
     if (i.hkcuRedirected) w.push(`Running elevated as ${i.user}. HKCU settings are read and written for the signed-in user ${i.interactiveUser}.`);
     $('#warnings').innerHTML = w.map(x => `<div class="banner warn">${esc(x)}</div>`).join('');
-    $('#footerInfo').textContent = `Library: ${i.configDir}\\config.json  |  Undo data and logs for this PC: machines\\${i.machineId}  |  ${i.os}`;
+    renderFooter();
+  }
+
+  function renderFooter() {
+    const i = state.info;
+    $('#footerInfo').innerHTML =
+      `<button class="link" id="btnCheckUpdate" title="Check for updates">Workstation Configurator ${esc(versionLabel())}</button>` +
+      `<span class="sep">|</span>Library: ${esc(i.configDir)}\\config.json<span class="sep">|</span>Undo data and logs for this PC: machines\\${esc(i.stateName || i.machineId)}<span class="sep">|</span>${esc(i.os)}`;
+    $('#btnCheckUpdate').addEventListener('click', () => checkForUpdate(true));
+  }
+
+  // ------------------------------------------------------------------ updates
+  // Every commit on main that changes app\ is a release; its commit message is the "What's new" text.
+  function versionLabel() {
+    const v = state.info.version;
+    if (!v || !v.commit) return state.info.devCheckout ? '(development copy)' : '(version unknown)';
+    const d = v.date ? new Date(v.date).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : '';
+    return `version ${v.build || v.commit.slice(0, 7)}${d ? ` (${d})` : ''}`;
+  }
+
+  async function checkForUpdate(manual) {
+    let u;
+    try { u = await api('GET', '/api/update/check?mode=' + (manual ? 'manual' : 'auto')); }
+    catch (e) { if (manual) toast('Could not check for updates: ' + e.message, 'error'); return; }
+    const old = $('#updateBanner');
+    if (old) old.remove();
+    if (u.available && (manual || (!u.skipped && !u.devCheckout))) {
+      const n = u.changes.length;
+      $('#warnings').insertAdjacentHTML('beforeend',
+        `<div class="banner ok" id="updateBanner">An update to Workstation Configurator is available${u.unknownBase ? '' : ` (${n} change${n === 1 ? '' : 's'})`}.` +
+        `<span class="spacer"></span><button class="link" id="updSkip">Skip this one</button><button class="link" id="updSee">See what's new</button></div>`);
+      $('#updSkip').addEventListener('click', async () => {
+        $('#updateBanner').remove();
+        try { await api('POST', '/api/update/settings', { skip: u.latest.sha }); } catch (e) { /* not important */ }
+      });
+      $('#updSee').addEventListener('click', () => updateDialog(u));
+    }
+    if (manual) updateDialog(u);
+  }
+
+  async function updateDialog(u) {
+    const auto = `<label class="inline" style="margin-top:12px"><input type="checkbox" id="updAuto" ${u.auto ? 'checked' : ''}> Check for updates automatically (once a day)</label>`;
+    const fmtDate = d => (d ? new Date(d).toLocaleDateString() : '');
+    let html, ok;
+    if (!u.available) {
+      html = `<p>You're up to date (${esc(versionLabel())}).</p>`;
+      ok = null;
+    } else {
+      const list = u.changes.map(c => {
+        const lines = String(c.msg || '').split('\n');
+        const rest = lines.slice(1).join('\n').replace(/^\s*Co-Authored-By:.*$/gim, '').trim();
+        return `<li><b>${esc(lines[0])}</b> <span class="muted small">${esc(fmtDate(c.date))}</span>${rest ? `<div class="muted small prewrap">${esc(rest)}</div>` : ''}</li>`;
+      }).join('');
+      html = `<p class="muted">You have ${esc(versionLabel())}.</p>
+        <h3>${u.unknownBase ? 'Recent changes' : "What's new"}</h3><ul class="changes">${list}</ul>`;
+      if (u.devCheckout) {
+        html += '<div class="banner warn">This copy is a git checkout (a development copy). Update it with <code>git pull</code>.</div>';
+        ok = null;
+      } else {
+        html += '<p class="hint">Only the app files are replaced. Your library, profiles, undo data and logs are not touched. A copy of the current version is saved in the <code>backups</code> folder first, and the app restarts when the update is installed.</p>';
+        ok = 'Update now';
+      }
+    }
+    const go = await confirmDialog(u.available ? 'Update Workstation Configurator' : 'Updates', html + auto, ok || 'Close', false, !ok);
+    const autoNow = $('#updAuto').checked;
+    if (autoNow !== u.auto) {
+      try { await api('POST', '/api/update/settings', { auto: autoNow }); } catch (e) { toast(e.message, 'error'); }
+    }
+    if (go && ok) installUpdate(u.latest.sha);
+  }
+
+  async function installUpdate(sha) {
+    $('#busyText').textContent = 'Downloading and installing the update...';
+    $('#busy').hidden = false;
+    try { await api('POST', '/api/update/apply', { sha }); }
+    catch (e) { $('#busy').hidden = true; toast('Update failed: ' + e.message, 'error'); return; }
+    await restartServer('Restarting with the new version...');
   }
 
   function showTab(name) {
@@ -1307,7 +1384,11 @@
   // Restart the configurator server (same port and token), wait until it answers, then reload this page.
   async function restartApp() {
     if (!(await confirmDialog('Restart app', '<p>Restart Workstation Configurator? The server restarts with the same admin rights and this window reloads. Your library is already saved.</p>', 'Restart'))) return;
-    $('#busyText').textContent = 'Restarting the configurator...';
+    await restartServer('Restarting the configurator...');
+  }
+
+  async function restartServer(label) {
+    $('#busyText').textContent = label;
     $('#busy').hidden = false;
     try { await fetch('/api/restart', { method: 'POST', headers: { 'X-Token': token } }); } catch (e) { /* the old server may close the connection first */ }
     await new Promise(r => setTimeout(r, 1000));
@@ -1644,6 +1725,7 @@
         .finally(() => { state.checking = false; updateSummary(); });
     }
     setInterval(() => { if (!serverDown) api('GET', '/api/ping').catch(() => {}); }, 60000);
+    checkForUpdate(false);
   }
 
   init();
