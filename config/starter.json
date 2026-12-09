@@ -1,0 +1,1496 @@
+{
+  "schemaVersion": 1,
+  "items": [
+    {
+      "id": "itm-sample01",
+      "type": "registry",
+      "name": "Show file name extensions",
+      "category": "File Explorer",
+      "requires": "explorer",
+      "notes": "Always show extensions such as .txt and .exe.",
+      "offOps": [
+        {
+          "action": "set",
+          "path": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+          "name": "HideFileExt",
+          "kind": "DWord",
+          "data": 1
+        }
+      ],
+      "ops": [
+        {
+          "action": "set",
+          "path": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+          "name": "HideFileExt",
+          "kind": "DWord",
+          "data": 0
+        }
+      ]
+    },
+    {
+      "id": "itm-sample02",
+      "type": "registry",
+      "name": "Show hidden files and folders",
+      "category": "File Explorer",
+      "requires": "explorer",
+      "notes": "Shows files and folders marked hidden. Protected operating system files stay hidden.",
+      "offOps": [
+        {
+          "action": "set",
+          "path": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+          "name": "Hidden",
+          "kind": "DWord",
+          "data": 2
+        }
+      ],
+      "ops": [
+        {
+          "action": "set",
+          "path": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+          "name": "Hidden",
+          "kind": "DWord",
+          "data": 1
+        }
+      ]
+    },
+    {
+      "id": "itm-sample03",
+      "type": "registry",
+      "name": "Open File Explorer to This PC",
+      "category": "File Explorer",
+      "requires": "none",
+      "notes": "File Explorer opens to This PC instead of Home.",
+      "offOps": [
+        {
+          "action": "deleteValue",
+          "path": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+          "name": "LaunchTo"
+        }
+      ],
+      "ops": [
+        {
+          "action": "set",
+          "path": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+          "name": "LaunchTo",
+          "kind": "DWord",
+          "data": 1
+        }
+      ]
+    },
+    {
+      "id": "itm-sample04",
+      "type": "registry",
+      "name": "Use the classic right-click menu",
+      "category": "File Explorer",
+      "requires": "explorer",
+      "notes": "Windows 11: show the full context menu without 'Show more options'.",
+      "offOps": [
+        {
+          "action": "deleteKey",
+          "path": "HKCU\\Software\\Classes\\CLSID\\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}"
+        }
+      ],
+      "ops": [
+        {
+          "action": "set",
+          "path": "HKCU\\Software\\Classes\\CLSID\\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}\\InprocServer32",
+          "name": "",
+          "kind": "String",
+          "data": ""
+        }
+      ]
+    },
+    {
+      "id": "itm-sample05",
+      "type": "registry",
+      "name": "Align the taskbar to the left",
+      "category": "Taskbar",
+      "requires": "none",
+      "notes": "Windows 11. Off puts the taskbar back in the centre.",
+      "offOps": [
+        {
+          "action": "set",
+          "path": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+          "name": "TaskbarAl",
+          "kind": "DWord",
+          "data": 1
+        }
+      ],
+      "ops": [
+        {
+          "action": "set",
+          "path": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+          "name": "TaskbarAl",
+          "kind": "DWord",
+          "data": 0
+        }
+      ]
+    },
+    {
+      "id": "itm-sample06",
+      "type": "registry",
+      "name": "Use dark mode",
+      "category": "Appearance",
+      "requires": "none",
+      "notes": "Apps and Windows both use the dark theme.",
+      "offOps": [
+        {
+          "action": "set",
+          "path": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+          "name": "AppsUseLightTheme",
+          "kind": "DWord",
+          "data": 1
+        },
+        {
+          "action": "set",
+          "path": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+          "name": "SystemUsesLightTheme",
+          "kind": "DWord",
+          "data": 1
+        }
+      ],
+      "ops": [
+        {
+          "action": "set",
+          "path": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+          "name": "AppsUseLightTheme",
+          "kind": "DWord",
+          "data": 0
+        },
+        {
+          "action": "set",
+          "path": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+          "name": "SystemUsesLightTheme",
+          "kind": "DWord",
+          "data": 0
+        }
+      ]
+    },
+    {
+      "id": "itm-sample07",
+      "type": "registry",
+      "name": "Turn off web results in Start search",
+      "category": "Start and Search",
+      "requires": "signout",
+      "notes": "Current user. Sets the search-box policy and the BingSearchEnabled switch, because some Windows 11 builds honour only one of them. Off removes both.",
+      "offOps": [
+        {
+          "action": "deleteValue",
+          "path": "HKCU\\Software\\Policies\\Microsoft\\Windows\\Explorer",
+          "name": "DisableSearchBoxSuggestions"
+        },
+        {
+          "action": "deleteValue",
+          "path": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Search",
+          "name": "BingSearchEnabled"
+        }
+      ],
+      "ops": [
+        {
+          "action": "set",
+          "path": "HKCU\\Software\\Policies\\Microsoft\\Windows\\Explorer",
+          "name": "DisableSearchBoxSuggestions",
+          "kind": "DWord",
+          "data": 1
+        },
+        {
+          "action": "set",
+          "path": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Search",
+          "name": "BingSearchEnabled",
+          "kind": "DWord",
+          "data": 0
+        }
+      ]
+    },
+    {
+      "id": "itm-9ea7671dbc",
+      "type": "registry",
+      "name": "Show compressed and encrypted files in colour",
+      "category": "File Explorer",
+      "requires": "explorer",
+      "notes": "Compressed (NTFS) files show in blue and encrypted (EFS) files in green.",
+      "offOps": [
+        {
+          "action": "set",
+          "path": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+          "name": "ShowCompColor",
+          "kind": "DWord",
+          "data": 0
+        }
+      ],
+      "ops": [
+        {
+          "action": "set",
+          "path": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+          "name": "ShowCompColor",
+          "kind": "DWord",
+          "data": 1
+        }
+      ]
+    },
+    {
+      "id": "itm-bfdd15eb5c",
+      "type": "registry",
+      "name": "Show desktop icons",
+      "category": "File Explorer",
+      "requires": "explorer",
+      "notes": "Shows the icons on the desktop.",
+      "offOps": [
+        {
+          "action": "set",
+          "path": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+          "name": "HideIcons",
+          "kind": "DWord",
+          "data": 1
+        }
+      ],
+      "ops": [
+        {
+          "action": "set",
+          "path": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+          "name": "HideIcons",
+          "kind": "DWord",
+          "data": 0
+        }
+      ]
+    },
+    {
+      "id": "itm-a145653908",
+      "type": "registry",
+      "name": "Restore previous folder windows at logon",
+      "category": "File Explorer",
+      "requires": "none",
+      "notes": "Reopens the File Explorer windows that were open when you signed out.",
+      "offOps": [
+        {
+          "action": "set",
+          "path": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+          "name": "PersistBrowsers",
+          "kind": "DWord",
+          "data": 0
+        }
+      ],
+      "ops": [
+        {
+          "action": "set",
+          "path": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+          "name": "PersistBrowsers",
+          "kind": "DWord",
+          "data": 1
+        }
+      ]
+    },
+    {
+      "id": "itm-5f2ea533e8",
+      "type": "registry",
+      "name": "Hide item check boxes",
+      "category": "File Explorer",
+      "requires": "explorer",
+      "notes": "Turns off the selection check boxes next to files and folders.",
+      "offOps": [
+        {
+          "action": "set",
+          "path": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+          "name": "AutoCheckSelect",
+          "kind": "DWord",
+          "data": 1
+        }
+      ],
+      "ops": [
+        {
+          "action": "set",
+          "path": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+          "name": "AutoCheckSelect",
+          "kind": "DWord",
+          "data": 0
+        }
+      ]
+    },
+    {
+      "id": "itm-665db87026",
+      "type": "registry",
+      "name": "Show thumbnails instead of icons",
+      "category": "File Explorer",
+      "requires": "explorer",
+      "notes": "Shows picture and video thumbnails rather than file-type icons.",
+      "offOps": [
+        {
+          "action": "set",
+          "path": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+          "name": "IconsOnly",
+          "kind": "DWord",
+          "data": 1
+        }
+      ],
+      "ops": [
+        {
+          "action": "set",
+          "path": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+          "name": "IconsOnly",
+          "kind": "DWord",
+          "data": 0
+        }
+      ]
+    },
+    {
+      "id": "itm-11b622bee7",
+      "type": "registry",
+      "name": "Open menus instantly (no menu delay)",
+      "category": "Appearance",
+      "requires": "signout",
+      "notes": "Menus open with no delay. Off sets the Windows default of 400 ms.",
+      "offOps": [
+        {
+          "action": "set",
+          "path": "HKCU\\Control Panel\\Desktop",
+          "name": "MenuShowDelay",
+          "kind": "String",
+          "data": "400"
+        }
+      ],
+      "ops": [
+        {
+          "action": "set",
+          "path": "HKCU\\Control Panel\\Desktop",
+          "name": "MenuShowDelay",
+          "kind": "String",
+          "data": "0"
+        }
+      ]
+    },
+    {
+      "id": "itm-f2752bd402",
+      "type": "registry",
+      "name": "Animate taskbar buttons",
+      "category": "Taskbar",
+      "requires": "explorer",
+      "notes": "Taskbar buttons animate when windows open and close.",
+      "offOps": [
+        {
+          "action": "set",
+          "path": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+          "name": "TaskbarAnimations",
+          "kind": "DWord",
+          "data": 0
+        }
+      ],
+      "ops": [
+        {
+          "action": "set",
+          "path": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+          "name": "TaskbarAnimations",
+          "kind": "DWord",
+          "data": 1
+        }
+      ]
+    },
+    {
+      "id": "itm-5b89eeaf99",
+      "type": "registry",
+      "name": "Combine taskbar buttons only when the taskbar is full",
+      "category": "Taskbar",
+      "requires": "explorer",
+      "notes": "Windows 11 23H2 and later, all taskbars. Use this or \"Never combine\", not both. Off: always combine.",
+      "offOps": [
+        {
+          "action": "set",
+          "path": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+          "name": "TaskbarGlomLevel",
+          "kind": "DWord",
+          "data": 0
+        },
+        {
+          "action": "set",
+          "path": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+          "name": "MMTaskbarGlomLevel",
+          "kind": "DWord",
+          "data": 0
+        }
+      ],
+      "ops": [
+        {
+          "action": "set",
+          "path": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+          "name": "TaskbarGlomLevel",
+          "kind": "DWord",
+          "data": 1
+        },
+        {
+          "action": "set",
+          "path": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+          "name": "MMTaskbarGlomLevel",
+          "kind": "DWord",
+          "data": 1
+        }
+      ]
+    },
+    {
+      "id": "itm-d94c6c3661",
+      "type": "registry",
+      "name": "Never combine taskbar buttons (always show labels)",
+      "category": "Taskbar",
+      "requires": "explorer",
+      "notes": "Windows 11 23H2 and later, all taskbars. Use this or \"Combine only when full\", not both. Off: always combine.",
+      "offOps": [
+        {
+          "action": "set",
+          "path": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+          "name": "TaskbarGlomLevel",
+          "kind": "DWord",
+          "data": 0
+        },
+        {
+          "action": "set",
+          "path": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+          "name": "MMTaskbarGlomLevel",
+          "kind": "DWord",
+          "data": 0
+        }
+      ],
+      "ops": [
+        {
+          "action": "set",
+          "path": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+          "name": "TaskbarGlomLevel",
+          "kind": "DWord",
+          "data": 2
+        },
+        {
+          "action": "set",
+          "path": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+          "name": "MMTaskbarGlomLevel",
+          "kind": "DWord",
+          "data": 2
+        }
+      ]
+    },
+    {
+      "id": "itm-29fa3800ca",
+      "type": "registry",
+      "name": "Turn off Peek at desktop",
+      "category": "Taskbar",
+      "requires": "explorer",
+      "notes": "Hovering over the far end of the taskbar does not show the desktop.",
+      "offOps": [
+        {
+          "action": "set",
+          "path": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+          "name": "DisablePreviewDesktop",
+          "kind": "DWord",
+          "data": 0
+        }
+      ],
+      "ops": [
+        {
+          "action": "set",
+          "path": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+          "name": "DisablePreviewDesktop",
+          "kind": "DWord",
+          "data": 1
+        }
+      ]
+    },
+    {
+      "id": "itm-d9885eaa86",
+      "type": "registry",
+      "name": "Add New > Text Document to the context menu",
+      "category": "Context menu",
+      "requires": "explorer",
+      "notes": "Windows 11 with the new Notepad: puts New > Text Document back on the desktop and folder right-click menu.",
+      "offOps": [
+        {
+          "action": "deleteKey",
+          "path": "HKCR\\.txt\\ShellNew"
+        }
+      ],
+      "ops": [
+        {
+          "action": "set",
+          "path": "HKCR\\.txt\\ShellNew",
+          "name": "ItemName",
+          "kind": "ExpandString",
+          "data": "@%SystemRoot%\\system32\\notepad.exe,-470"
+        },
+        {
+          "action": "set",
+          "path": "HKCR\\.txt\\ShellNew",
+          "name": "NullFile",
+          "kind": "String",
+          "data": ""
+        },
+        {
+          "action": "set",
+          "path": "HKCR\\txtfilelegacy",
+          "name": "",
+          "kind": "String",
+          "data": "Text Document"
+        }
+      ]
+    },
+    {
+      "id": "itm-7dcd62151a",
+      "type": "registry",
+      "name": "Add Copy To Folder and Move To Folder to the context menu",
+      "category": "Context menu",
+      "requires": "explorer",
+      "notes": "Shown under \"Show more options\" on Windows 11.",
+      "offOps": [
+        {
+          "action": "deleteKey",
+          "path": "HKCR\\AllFilesystemObjects\\shellex\\ContextMenuHandlers\\Copy To"
+        },
+        {
+          "action": "deleteKey",
+          "path": "HKCR\\AllFilesystemObjects\\shellex\\ContextMenuHandlers\\Move To"
+        }
+      ],
+      "ops": [
+        {
+          "action": "set",
+          "path": "HKCR\\AllFilesystemObjects\\shellex\\ContextMenuHandlers\\Copy To",
+          "name": "",
+          "kind": "String",
+          "data": "{C2FBB630-2971-11D1-A18C-00C04FD75D13}"
+        },
+        {
+          "action": "set",
+          "path": "HKCR\\AllFilesystemObjects\\shellex\\ContextMenuHandlers\\Move To",
+          "name": "",
+          "kind": "String",
+          "data": "{C2FBB631-2971-11D1-A18C-00C04FD75D13}"
+        }
+      ]
+    },
+    {
+      "id": "itm-edcabb1918",
+      "type": "registry",
+      "name": "Fast key repeat, lock keys off at sign-in (current user)",
+      "category": "Input",
+      "requires": "signout",
+      "notes": "KeyboardSpeed=31 and KeyboardDelay=1 (fastest repeat, the Windows defaults), InitialKeyboardIndicators=0 (Caps, Num and Scroll Lock off). Off turns Num Lock on (2).",
+      "offOps": [
+        {
+          "action": "set",
+          "path": "HKCU\\Control Panel\\Keyboard",
+          "name": "InitialKeyboardIndicators",
+          "kind": "String",
+          "data": "2"
+        }
+      ],
+      "ops": [
+        {
+          "action": "set",
+          "path": "HKCU\\Control Panel\\Keyboard",
+          "name": "KeyboardSpeed",
+          "kind": "String",
+          "data": "31"
+        },
+        {
+          "action": "set",
+          "path": "HKCU\\Control Panel\\Keyboard",
+          "name": "KeyboardDelay",
+          "kind": "String",
+          "data": "1"
+        },
+        {
+          "action": "set",
+          "path": "HKCU\\Control Panel\\Keyboard",
+          "name": "InitialKeyboardIndicators",
+          "kind": "String",
+          "data": "0"
+        }
+      ]
+    },
+    {
+      "id": "itm-c3a7a99d73",
+      "type": "registry",
+      "name": "Fast key repeat, lock keys off (sign-in screen)",
+      "category": "Input",
+      "requires": "signout",
+      "notes": "The same values for the sign-in screen (HKU\\.DEFAULT). Off turns Num Lock on (2).",
+      "offOps": [
+        {
+          "action": "set",
+          "path": "HKU\\.DEFAULT\\Control Panel\\Keyboard",
+          "name": "InitialKeyboardIndicators",
+          "kind": "String",
+          "data": "2"
+        }
+      ],
+      "ops": [
+        {
+          "action": "set",
+          "path": "HKU\\.DEFAULT\\Control Panel\\Keyboard",
+          "name": "KeyboardSpeed",
+          "kind": "String",
+          "data": "31"
+        },
+        {
+          "action": "set",
+          "path": "HKU\\.DEFAULT\\Control Panel\\Keyboard",
+          "name": "KeyboardDelay",
+          "kind": "String",
+          "data": "1"
+        },
+        {
+          "action": "set",
+          "path": "HKU\\.DEFAULT\\Control Panel\\Keyboard",
+          "name": "InitialKeyboardIndicators",
+          "kind": "String",
+          "data": "0"
+        }
+      ]
+    },
+    {
+      "id": "itm-7467e33383",
+      "type": "registry",
+      "name": "Warn 3 days before password expiry",
+      "category": "Security",
+      "requires": "none",
+      "notes": "Windows default is 5 days. Off goes back to the default.",
+      "offOps": [
+        {
+          "action": "deleteValue",
+          "path": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon",
+          "name": "PasswordExpiryWarning"
+        }
+      ],
+      "ops": [
+        {
+          "action": "set",
+          "path": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon",
+          "name": "PasswordExpiryWarning",
+          "kind": "DWord",
+          "data": 3
+        }
+      ]
+    },
+    {
+      "id": "itm-bdc7599e26",
+      "type": "registry",
+      "name": "Do not restart automatically after a blue screen",
+      "category": "System",
+      "requires": "none",
+      "notes": "Keeps the stop code on screen after a blue screen.",
+      "offOps": [
+        {
+          "action": "set",
+          "path": "HKLM\\SYSTEM\\CurrentControlSet\\Control\\CrashControl",
+          "name": "AutoReboot",
+          "kind": "DWord",
+          "data": 1
+        }
+      ],
+      "ops": [
+        {
+          "action": "set",
+          "path": "HKLM\\SYSTEM\\CurrentControlSet\\Control\\CrashControl",
+          "name": "AutoReboot",
+          "kind": "DWord",
+          "data": 0
+        }
+      ]
+    },
+    {
+      "id": "itm-a86114171f",
+      "type": "registry",
+      "name": "No automatic Windows Update restart while someone is signed in",
+      "category": "Windows Update",
+      "requires": "none",
+      "notes": "Windows Update policy. Off removes the policy.",
+      "offOps": [
+        {
+          "action": "deleteValue",
+          "path": "HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsUpdate\\AU",
+          "name": "NoAutoRebootWithLoggedOnUsers"
+        }
+      ],
+      "ops": [
+        {
+          "action": "set",
+          "path": "HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsUpdate\\AU",
+          "name": "NoAutoRebootWithLoggedOnUsers",
+          "kind": "DWord",
+          "data": 1
+        }
+      ]
+    },
+    {
+      "id": "itm-4a384d5471",
+      "type": "registry",
+      "name": "Allow Remote Desktop connections",
+      "category": "Remote access",
+      "requires": "none",
+      "notes": "Windows Pro/Enterprise only. Also enable the \"Remote Desktop\" firewall rule group.",
+      "offOps": [
+        {
+          "action": "set",
+          "path": "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Terminal Server",
+          "name": "fDenyTSConnections",
+          "kind": "DWord",
+          "data": 1
+        }
+      ],
+      "ops": [
+        {
+          "action": "set",
+          "path": "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Terminal Server",
+          "name": "fDenyTSConnections",
+          "kind": "DWord",
+          "data": 0
+        }
+      ]
+    },
+    {
+      "id": "itm-6f2334c554",
+      "type": "registry",
+      "name": "Remove Desktop from This PC",
+      "category": "This PC folders",
+      "requires": "explorer",
+      "notes": "Deletes the Desktop entries from This PC (64-bit and 32-bit views). Off puts the original Windows entries back.",
+      "offOps": [
+        {
+          "action": "set",
+          "path": "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\MyComputer\\NameSpace\\{B4BFCC3A-DB2C-424C-B029-7FE99A87C641}",
+          "name": "",
+          "kind": "String",
+          "data": "CLSID_ThisPCDesktopRegFolder"
+        },
+        {
+          "action": "set",
+          "path": "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\MyComputer\\NameSpace\\{B4BFCC3A-DB2C-424C-B029-7FE99A87C641}",
+          "name": "HiddenByDefault",
+          "kind": "DWord",
+          "data": 1
+        },
+        {
+          "action": "set",
+          "path": "HKLM\\SOFTWARE\\Wow6432Node\\Microsoft\\Windows\\CurrentVersion\\Explorer\\MyComputer\\NameSpace\\{B4BFCC3A-DB2C-424C-B029-7FE99A87C641}",
+          "name": "",
+          "kind": "String",
+          "data": "CLSID_ThisPCDesktopRegFolder"
+        },
+        {
+          "action": "set",
+          "path": "HKLM\\SOFTWARE\\Wow6432Node\\Microsoft\\Windows\\CurrentVersion\\Explorer\\MyComputer\\NameSpace\\{B4BFCC3A-DB2C-424C-B029-7FE99A87C641}",
+          "name": "HiddenByDefault",
+          "kind": "DWord",
+          "data": 1
+        }
+      ],
+      "ops": [
+        {
+          "action": "deleteKey",
+          "path": "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\MyComputer\\NameSpace\\{B4BFCC3A-DB2C-424C-B029-7FE99A87C641}"
+        },
+        {
+          "action": "deleteKey",
+          "path": "HKLM\\SOFTWARE\\Wow6432Node\\Microsoft\\Windows\\CurrentVersion\\Explorer\\MyComputer\\NameSpace\\{B4BFCC3A-DB2C-424C-B029-7FE99A87C641}"
+        }
+      ]
+    },
+    {
+      "id": "itm-28a5ec7943",
+      "type": "registry",
+      "name": "Remove Documents from This PC",
+      "category": "This PC folders",
+      "requires": "explorer",
+      "notes": "Deletes the Documents entries from This PC (64-bit and 32-bit views). Off puts the original Windows entries back.",
+      "offOps": [
+        {
+          "action": "set",
+          "path": "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\MyComputer\\NameSpace\\{A8CDFF1C-4878-43be-B5FD-F8091C1C60D0}",
+          "name": "",
+          "kind": "String",
+          "data": "CLSID_ThisPCDocumentsRegFolder"
+        },
+        {
+          "action": "set",
+          "path": "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\MyComputer\\NameSpace\\{A8CDFF1C-4878-43be-B5FD-F8091C1C60D0}",
+          "name": "HiddenByDefault",
+          "kind": "DWord",
+          "data": 1
+        },
+        {
+          "action": "set",
+          "path": "HKLM\\SOFTWARE\\Wow6432Node\\Microsoft\\Windows\\CurrentVersion\\Explorer\\MyComputer\\NameSpace\\{A8CDFF1C-4878-43be-B5FD-F8091C1C60D0}",
+          "name": "",
+          "kind": "String",
+          "data": "CLSID_ThisPCDocumentsRegFolder"
+        },
+        {
+          "action": "set",
+          "path": "HKLM\\SOFTWARE\\Wow6432Node\\Microsoft\\Windows\\CurrentVersion\\Explorer\\MyComputer\\NameSpace\\{A8CDFF1C-4878-43be-B5FD-F8091C1C60D0}",
+          "name": "HiddenByDefault",
+          "kind": "DWord",
+          "data": 1
+        },
+        {
+          "action": "set",
+          "path": "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\MyComputer\\NameSpace\\{d3162b92-9365-467a-956b-92703aca08af}",
+          "name": "",
+          "kind": "String",
+          "data": "CLSID_ThisPCLocalDocumentsRegFolder"
+        },
+        {
+          "action": "set",
+          "path": "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\MyComputer\\NameSpace\\{d3162b92-9365-467a-956b-92703aca08af}",
+          "name": "HiddenByDefault",
+          "kind": "DWord",
+          "data": 1
+        },
+        {
+          "action": "set",
+          "path": "HKLM\\SOFTWARE\\Wow6432Node\\Microsoft\\Windows\\CurrentVersion\\Explorer\\MyComputer\\NameSpace\\{d3162b92-9365-467a-956b-92703aca08af}",
+          "name": "",
+          "kind": "String",
+          "data": "CLSID_ThisPCLocalDocumentsRegFolder"
+        },
+        {
+          "action": "set",
+          "path": "HKLM\\SOFTWARE\\Wow6432Node\\Microsoft\\Windows\\CurrentVersion\\Explorer\\MyComputer\\NameSpace\\{d3162b92-9365-467a-956b-92703aca08af}",
+          "name": "HiddenByDefault",
+          "kind": "DWord",
+          "data": 1
+        }
+      ],
+      "ops": [
+        {
+          "action": "deleteKey",
+          "path": "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\MyComputer\\NameSpace\\{A8CDFF1C-4878-43be-B5FD-F8091C1C60D0}"
+        },
+        {
+          "action": "deleteKey",
+          "path": "HKLM\\SOFTWARE\\Wow6432Node\\Microsoft\\Windows\\CurrentVersion\\Explorer\\MyComputer\\NameSpace\\{A8CDFF1C-4878-43be-B5FD-F8091C1C60D0}"
+        },
+        {
+          "action": "deleteKey",
+          "path": "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\MyComputer\\NameSpace\\{d3162b92-9365-467a-956b-92703aca08af}"
+        },
+        {
+          "action": "deleteKey",
+          "path": "HKLM\\SOFTWARE\\Wow6432Node\\Microsoft\\Windows\\CurrentVersion\\Explorer\\MyComputer\\NameSpace\\{d3162b92-9365-467a-956b-92703aca08af}"
+        }
+      ]
+    },
+    {
+      "id": "itm-d7b17ff1a1",
+      "type": "registry",
+      "name": "Remove Downloads from This PC",
+      "category": "This PC folders",
+      "requires": "explorer",
+      "notes": "Deletes the Downloads entries from This PC (64-bit and 32-bit views). Off puts the original Windows entries back.",
+      "offOps": [
+        {
+          "action": "set",
+          "path": "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\MyComputer\\NameSpace\\{374DE290-123F-4565-9164-39C4925E467B}",
+          "name": "",
+          "kind": "String",
+          "data": "CLSID_ThisPCDownloadsRegFolder"
+        },
+        {
+          "action": "set",
+          "path": "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\MyComputer\\NameSpace\\{374DE290-123F-4565-9164-39C4925E467B}",
+          "name": "HiddenByDefault",
+          "kind": "DWord",
+          "data": 1
+        },
+        {
+          "action": "set",
+          "path": "HKLM\\SOFTWARE\\Wow6432Node\\Microsoft\\Windows\\CurrentVersion\\Explorer\\MyComputer\\NameSpace\\{374DE290-123F-4565-9164-39C4925E467B}",
+          "name": "",
+          "kind": "String",
+          "data": "CLSID_ThisPCDownloadsRegFolder"
+        },
+        {
+          "action": "set",
+          "path": "HKLM\\SOFTWARE\\Wow6432Node\\Microsoft\\Windows\\CurrentVersion\\Explorer\\MyComputer\\NameSpace\\{374DE290-123F-4565-9164-39C4925E467B}",
+          "name": "HiddenByDefault",
+          "kind": "DWord",
+          "data": 1
+        },
+        {
+          "action": "set",
+          "path": "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\MyComputer\\NameSpace\\{088e3905-0323-4b02-9826-5d99428e115f}",
+          "name": "",
+          "kind": "String",
+          "data": "CLSID_ThisPCLocalDownloadsRegFolder"
+        },
+        {
+          "action": "set",
+          "path": "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\MyComputer\\NameSpace\\{088e3905-0323-4b02-9826-5d99428e115f}",
+          "name": "HiddenByDefault",
+          "kind": "DWord",
+          "data": 1
+        },
+        {
+          "action": "set",
+          "path": "HKLM\\SOFTWARE\\Wow6432Node\\Microsoft\\Windows\\CurrentVersion\\Explorer\\MyComputer\\NameSpace\\{088e3905-0323-4b02-9826-5d99428e115f}",
+          "name": "",
+          "kind": "String",
+          "data": "CLSID_ThisPCLocalDownloadsRegFolder"
+        },
+        {
+          "action": "set",
+          "path": "HKLM\\SOFTWARE\\Wow6432Node\\Microsoft\\Windows\\CurrentVersion\\Explorer\\MyComputer\\NameSpace\\{088e3905-0323-4b02-9826-5d99428e115f}",
+          "name": "HiddenByDefault",
+          "kind": "DWord",
+          "data": 1
+        }
+      ],
+      "ops": [
+        {
+          "action": "deleteKey",
+          "path": "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\MyComputer\\NameSpace\\{374DE290-123F-4565-9164-39C4925E467B}"
+        },
+        {
+          "action": "deleteKey",
+          "path": "HKLM\\SOFTWARE\\Wow6432Node\\Microsoft\\Windows\\CurrentVersion\\Explorer\\MyComputer\\NameSpace\\{374DE290-123F-4565-9164-39C4925E467B}"
+        },
+        {
+          "action": "deleteKey",
+          "path": "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\MyComputer\\NameSpace\\{088e3905-0323-4b02-9826-5d99428e115f}"
+        },
+        {
+          "action": "deleteKey",
+          "path": "HKLM\\SOFTWARE\\Wow6432Node\\Microsoft\\Windows\\CurrentVersion\\Explorer\\MyComputer\\NameSpace\\{088e3905-0323-4b02-9826-5d99428e115f}"
+        }
+      ]
+    },
+    {
+      "id": "itm-5e7e07b1a9",
+      "type": "registry",
+      "name": "Remove Music from This PC",
+      "category": "This PC folders",
+      "requires": "explorer",
+      "notes": "Deletes the Music entries from This PC (64-bit and 32-bit views). Off puts the original Windows entries back.",
+      "offOps": [
+        {
+          "action": "set",
+          "path": "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\MyComputer\\NameSpace\\{1CF1260C-4DD0-4ebb-811F-33C572699FDE}",
+          "name": "",
+          "kind": "String",
+          "data": "CLSID_ThisPCMyMusicRegFolder"
+        },
+        {
+          "action": "set",
+          "path": "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\MyComputer\\NameSpace\\{1CF1260C-4DD0-4ebb-811F-33C572699FDE}",
+          "name": "HiddenByDefault",
+          "kind": "DWord",
+          "data": 1
+        },
+        {
+          "action": "set",
+          "path": "HKLM\\SOFTWARE\\Wow6432Node\\Microsoft\\Windows\\CurrentVersion\\Explorer\\MyComputer\\NameSpace\\{1CF1260C-4DD0-4ebb-811F-33C572699FDE}",
+          "name": "",
+          "kind": "String",
+          "data": "CLSID_ThisPCMyMusicRegFolder"
+        },
+        {
+          "action": "set",
+          "path": "HKLM\\SOFTWARE\\Wow6432Node\\Microsoft\\Windows\\CurrentVersion\\Explorer\\MyComputer\\NameSpace\\{1CF1260C-4DD0-4ebb-811F-33C572699FDE}",
+          "name": "HiddenByDefault",
+          "kind": "DWord",
+          "data": 1
+        },
+        {
+          "action": "set",
+          "path": "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\MyComputer\\NameSpace\\{3dfdf296-dbec-4fb4-81d1-6a3438bcf4de}",
+          "name": "",
+          "kind": "String",
+          "data": "CLSID_ThisPCLocalMusicRegFolder"
+        },
+        {
+          "action": "set",
+          "path": "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\MyComputer\\NameSpace\\{3dfdf296-dbec-4fb4-81d1-6a3438bcf4de}",
+          "name": "HiddenByDefault",
+          "kind": "DWord",
+          "data": 1
+        },
+        {
+          "action": "set",
+          "path": "HKLM\\SOFTWARE\\Wow6432Node\\Microsoft\\Windows\\CurrentVersion\\Explorer\\MyComputer\\NameSpace\\{3dfdf296-dbec-4fb4-81d1-6a3438bcf4de}",
+          "name": "",
+          "kind": "String",
+          "data": "CLSID_ThisPCLocalMusicRegFolder"
+        },
+        {
+          "action": "set",
+          "path": "HKLM\\SOFTWARE\\Wow6432Node\\Microsoft\\Windows\\CurrentVersion\\Explorer\\MyComputer\\NameSpace\\{3dfdf296-dbec-4fb4-81d1-6a3438bcf4de}",
+          "name": "HiddenByDefault",
+          "kind": "DWord",
+          "data": 1
+        }
+      ],
+      "ops": [
+        {
+          "action": "deleteKey",
+          "path": "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\MyComputer\\NameSpace\\{1CF1260C-4DD0-4ebb-811F-33C572699FDE}"
+        },
+        {
+          "action": "deleteKey",
+          "path": "HKLM\\SOFTWARE\\Wow6432Node\\Microsoft\\Windows\\CurrentVersion\\Explorer\\MyComputer\\NameSpace\\{1CF1260C-4DD0-4ebb-811F-33C572699FDE}"
+        },
+        {
+          "action": "deleteKey",
+          "path": "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\MyComputer\\NameSpace\\{3dfdf296-dbec-4fb4-81d1-6a3438bcf4de}"
+        },
+        {
+          "action": "deleteKey",
+          "path": "HKLM\\SOFTWARE\\Wow6432Node\\Microsoft\\Windows\\CurrentVersion\\Explorer\\MyComputer\\NameSpace\\{3dfdf296-dbec-4fb4-81d1-6a3438bcf4de}"
+        }
+      ]
+    },
+    {
+      "id": "itm-a3d3d613d5",
+      "type": "registry",
+      "name": "Remove Pictures from This PC",
+      "category": "This PC folders",
+      "requires": "explorer",
+      "notes": "Deletes the Pictures entries from This PC (64-bit and 32-bit views). Off puts the original Windows entries back.",
+      "offOps": [
+        {
+          "action": "set",
+          "path": "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\MyComputer\\NameSpace\\{3ADD1653-EB32-4cb0-BBD7-DFA0ABB5ACCA}",
+          "name": "",
+          "kind": "String",
+          "data": "CLSID_ThisPCMyPicturesRegFolder"
+        },
+        {
+          "action": "set",
+          "path": "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\MyComputer\\NameSpace\\{3ADD1653-EB32-4cb0-BBD7-DFA0ABB5ACCA}",
+          "name": "HiddenByDefault",
+          "kind": "DWord",
+          "data": 1
+        },
+        {
+          "action": "set",
+          "path": "HKLM\\SOFTWARE\\Wow6432Node\\Microsoft\\Windows\\CurrentVersion\\Explorer\\MyComputer\\NameSpace\\{3ADD1653-EB32-4cb0-BBD7-DFA0ABB5ACCA}",
+          "name": "",
+          "kind": "String",
+          "data": "CLSID_ThisPCMyPicturesRegFolder"
+        },
+        {
+          "action": "set",
+          "path": "HKLM\\SOFTWARE\\Wow6432Node\\Microsoft\\Windows\\CurrentVersion\\Explorer\\MyComputer\\NameSpace\\{3ADD1653-EB32-4cb0-BBD7-DFA0ABB5ACCA}",
+          "name": "HiddenByDefault",
+          "kind": "DWord",
+          "data": 1
+        },
+        {
+          "action": "set",
+          "path": "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\MyComputer\\NameSpace\\{24ad3ad4-a569-4530-98e1-ab02f9417aa8}",
+          "name": "",
+          "kind": "String",
+          "data": "CLSID_ThisPCLocalPicturesRegFolder"
+        },
+        {
+          "action": "set",
+          "path": "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\MyComputer\\NameSpace\\{24ad3ad4-a569-4530-98e1-ab02f9417aa8}",
+          "name": "HiddenByDefault",
+          "kind": "DWord",
+          "data": 1
+        },
+        {
+          "action": "set",
+          "path": "HKLM\\SOFTWARE\\Wow6432Node\\Microsoft\\Windows\\CurrentVersion\\Explorer\\MyComputer\\NameSpace\\{24ad3ad4-a569-4530-98e1-ab02f9417aa8}",
+          "name": "",
+          "kind": "String",
+          "data": "CLSID_ThisPCLocalPicturesRegFolder"
+        },
+        {
+          "action": "set",
+          "path": "HKLM\\SOFTWARE\\Wow6432Node\\Microsoft\\Windows\\CurrentVersion\\Explorer\\MyComputer\\NameSpace\\{24ad3ad4-a569-4530-98e1-ab02f9417aa8}",
+          "name": "HiddenByDefault",
+          "kind": "DWord",
+          "data": 1
+        }
+      ],
+      "ops": [
+        {
+          "action": "deleteKey",
+          "path": "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\MyComputer\\NameSpace\\{3ADD1653-EB32-4cb0-BBD7-DFA0ABB5ACCA}"
+        },
+        {
+          "action": "deleteKey",
+          "path": "HKLM\\SOFTWARE\\Wow6432Node\\Microsoft\\Windows\\CurrentVersion\\Explorer\\MyComputer\\NameSpace\\{3ADD1653-EB32-4cb0-BBD7-DFA0ABB5ACCA}"
+        },
+        {
+          "action": "deleteKey",
+          "path": "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\MyComputer\\NameSpace\\{24ad3ad4-a569-4530-98e1-ab02f9417aa8}"
+        },
+        {
+          "action": "deleteKey",
+          "path": "HKLM\\SOFTWARE\\Wow6432Node\\Microsoft\\Windows\\CurrentVersion\\Explorer\\MyComputer\\NameSpace\\{24ad3ad4-a569-4530-98e1-ab02f9417aa8}"
+        }
+      ]
+    },
+    {
+      "id": "itm-1e70e903f7",
+      "type": "registry",
+      "name": "Remove Videos from This PC",
+      "category": "This PC folders",
+      "requires": "explorer",
+      "notes": "Deletes the Videos entries from This PC (64-bit and 32-bit views). Off puts the original Windows entries back.",
+      "offOps": [
+        {
+          "action": "set",
+          "path": "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\MyComputer\\NameSpace\\{A0953C92-50DC-43bf-BE83-3742FED03C9C}",
+          "name": "",
+          "kind": "String",
+          "data": "CLSID_ThisPCMyVideosRegFolder"
+        },
+        {
+          "action": "set",
+          "path": "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\MyComputer\\NameSpace\\{A0953C92-50DC-43bf-BE83-3742FED03C9C}",
+          "name": "HiddenByDefault",
+          "kind": "DWord",
+          "data": 1
+        },
+        {
+          "action": "set",
+          "path": "HKLM\\SOFTWARE\\Wow6432Node\\Microsoft\\Windows\\CurrentVersion\\Explorer\\MyComputer\\NameSpace\\{A0953C92-50DC-43bf-BE83-3742FED03C9C}",
+          "name": "",
+          "kind": "String",
+          "data": "CLSID_ThisPCMyVideosRegFolder"
+        },
+        {
+          "action": "set",
+          "path": "HKLM\\SOFTWARE\\Wow6432Node\\Microsoft\\Windows\\CurrentVersion\\Explorer\\MyComputer\\NameSpace\\{A0953C92-50DC-43bf-BE83-3742FED03C9C}",
+          "name": "HiddenByDefault",
+          "kind": "DWord",
+          "data": 1
+        },
+        {
+          "action": "set",
+          "path": "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\MyComputer\\NameSpace\\{f86fa3ab-70d2-4fc7-9c99-fcbf05467f3a}",
+          "name": "",
+          "kind": "String",
+          "data": "CLSID_ThisPCLocalVideosRegFolder"
+        },
+        {
+          "action": "set",
+          "path": "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\MyComputer\\NameSpace\\{f86fa3ab-70d2-4fc7-9c99-fcbf05467f3a}",
+          "name": "HiddenByDefault",
+          "kind": "DWord",
+          "data": 1
+        },
+        {
+          "action": "set",
+          "path": "HKLM\\SOFTWARE\\Wow6432Node\\Microsoft\\Windows\\CurrentVersion\\Explorer\\MyComputer\\NameSpace\\{f86fa3ab-70d2-4fc7-9c99-fcbf05467f3a}",
+          "name": "",
+          "kind": "String",
+          "data": "CLSID_ThisPCLocalVideosRegFolder"
+        },
+        {
+          "action": "set",
+          "path": "HKLM\\SOFTWARE\\Wow6432Node\\Microsoft\\Windows\\CurrentVersion\\Explorer\\MyComputer\\NameSpace\\{f86fa3ab-70d2-4fc7-9c99-fcbf05467f3a}",
+          "name": "HiddenByDefault",
+          "kind": "DWord",
+          "data": 1
+        }
+      ],
+      "ops": [
+        {
+          "action": "deleteKey",
+          "path": "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\MyComputer\\NameSpace\\{A0953C92-50DC-43bf-BE83-3742FED03C9C}"
+        },
+        {
+          "action": "deleteKey",
+          "path": "HKLM\\SOFTWARE\\Wow6432Node\\Microsoft\\Windows\\CurrentVersion\\Explorer\\MyComputer\\NameSpace\\{A0953C92-50DC-43bf-BE83-3742FED03C9C}"
+        },
+        {
+          "action": "deleteKey",
+          "path": "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\MyComputer\\NameSpace\\{f86fa3ab-70d2-4fc7-9c99-fcbf05467f3a}"
+        },
+        {
+          "action": "deleteKey",
+          "path": "HKLM\\SOFTWARE\\Wow6432Node\\Microsoft\\Windows\\CurrentVersion\\Explorer\\MyComputer\\NameSpace\\{f86fa3ab-70d2-4fc7-9c99-fcbf05467f3a}"
+        }
+      ]
+    },
+    {
+      "id": "itm-c63fe7a9e9",
+      "type": "registry",
+      "name": "Remove Gallery from the navigation pane",
+      "category": "File Explorer",
+      "requires": "explorer",
+      "notes": "Windows 11 23H2+, all users. On removes Gallery from both places Windows has registered it (NameSpace on 24H2 and later, NameSpace_41040327 on 23H2). Off restores it under NameSpace and clears a per-user hide flag.",
+      "offOps": [
+        {
+          "action": "set",
+          "path": "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Desktop\\NameSpace\\{e88865ea-0e1c-4e20-9aa6-edcd0212c87c}",
+          "name": "",
+          "kind": "String",
+          "data": "{e88865ea-0e1c-4e20-9aa6-edcd0212c87c}"
+        },
+        {
+          "action": "deleteValue",
+          "path": "HKCU\\Software\\Classes\\CLSID\\{e88865ea-0e1c-4e20-9aa6-edcd0212c87c}",
+          "name": "System.IsPinnedToNameSpaceTree"
+        }
+      ],
+      "ops": [
+        {
+          "action": "deleteKey",
+          "path": "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Desktop\\NameSpace\\{e88865ea-0e1c-4e20-9aa6-edcd0212c87c}"
+        },
+        {
+          "action": "deleteKey",
+          "path": "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Desktop\\NameSpace_41040327\\{e88865ea-0e1c-4e20-9aa6-edcd0212c87c}"
+        }
+      ]
+    },
+    {
+      "id": "itm-60bfc07f3f",
+      "type": "registry",
+      "name": "Remove Home from the navigation pane",
+      "category": "File Explorer",
+      "requires": "explorer",
+      "notes": "Windows 11, all users. On removes Home from both places Windows has registered it (NameSpace on 24H2 and later, NameSpace_36354489 on 22H2/23H2). Off restores it under NameSpace.",
+      "offOps": [
+        {
+          "action": "deleteValue",
+          "path": "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer",
+          "name": "HubMode"
+        },
+        {
+          "action": "set",
+          "path": "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Desktop\\NameSpace\\{f874310e-b6b7-47dc-bc84-b9e6b38f5903}",
+          "name": "",
+          "kind": "String",
+          "data": "CLSID_MSGraphHomeFolder"
+        }
+      ],
+      "ops": [
+        {
+          "action": "set",
+          "path": "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer",
+          "name": "HubMode",
+          "kind": "DWord",
+          "data": 1
+        },
+        {
+          "action": "deleteKey",
+          "path": "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Desktop\\NameSpace\\{f874310e-b6b7-47dc-bc84-b9e6b38f5903}"
+        },
+        {
+          "action": "deleteKey",
+          "path": "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Desktop\\NameSpace_36354489\\{f874310e-b6b7-47dc-bc84-b9e6b38f5903}"
+        }
+      ]
+    },
+    {
+      "id": "itm-5efa68c7f0",
+      "type": "registry",
+      "name": "Remove OneDrive from the navigation pane",
+      "category": "File Explorer",
+      "requires": "explorer",
+      "notes": "Personal OneDrive, in both the 64-bit and 32-bit views (32-bit apps use the second in their Open and Save dialogs). OneDrive for work or school has its own entry and is not affected. Off shows it again.",
+      "offOps": [
+        {
+          "action": "set",
+          "path": "HKCR\\CLSID\\{018D5C66-4533-4307-9B53-224DE2ED1FE6}",
+          "name": "System.IsPinnedToNameSpaceTree",
+          "kind": "DWord",
+          "data": 1
+        },
+        {
+          "action": "set",
+          "path": "HKCR\\WOW6432Node\\CLSID\\{018D5C66-4533-4307-9B53-224DE2ED1FE6}",
+          "name": "System.IsPinnedToNameSpaceTree",
+          "kind": "DWord",
+          "data": 1
+        }
+      ],
+      "ops": [
+        {
+          "action": "set",
+          "path": "HKCR\\CLSID\\{018D5C66-4533-4307-9B53-224DE2ED1FE6}",
+          "name": "System.IsPinnedToNameSpaceTree",
+          "kind": "DWord",
+          "data": 0
+        },
+        {
+          "action": "set",
+          "path": "HKCR\\WOW6432Node\\CLSID\\{018D5C66-4533-4307-9B53-224DE2ED1FE6}",
+          "name": "System.IsPinnedToNameSpaceTree",
+          "kind": "DWord",
+          "data": 0
+        }
+      ]
+    },
+    {
+      "id": "itm-d6e1f035ad",
+      "type": "registry",
+      "name": "Allow Outlook PST files and PST growth",
+      "category": "Microsoft Office",
+      "requires": "none",
+      "notes": "Office 16.0 policy (Outlook 2016-2021 / Microsoft 365, classic Outlook). Restart Outlook.",
+      "offOps": [
+        {
+          "action": "deleteValue",
+          "path": "HKCU\\Software\\Policies\\Microsoft\\office\\16.0\\outlook",
+          "name": "disablepst"
+        },
+        {
+          "action": "deleteValue",
+          "path": "HKCU\\Software\\Policies\\Microsoft\\office\\16.0\\outlook\\pst",
+          "name": "pstdisablegrow"
+        }
+      ],
+      "ops": [
+        {
+          "action": "set",
+          "path": "HKCU\\Software\\Policies\\Microsoft\\office\\16.0\\outlook",
+          "name": "disablepst",
+          "kind": "DWord",
+          "data": 0
+        },
+        {
+          "action": "set",
+          "path": "HKCU\\Software\\Policies\\Microsoft\\office\\16.0\\outlook\\pst",
+          "name": "pstdisablegrow",
+          "kind": "DWord",
+          "data": 0
+        }
+      ]
+    },
+    {
+      "id": "itm-78f221e4e5",
+      "type": "registry",
+      "name": "Disable the Remote Registry service",
+      "category": "Services",
+      "requires": "reboot",
+      "notes": "Start=4 (Disabled); already the default on most Windows 11 PCs.",
+      "offOps": [
+        {
+          "action": "set",
+          "path": "HKLM\\SYSTEM\\CurrentControlSet\\Services\\RemoteRegistry",
+          "name": "Start",
+          "kind": "DWord",
+          "data": 3
+        }
+      ],
+      "ops": [
+        {
+          "action": "set",
+          "path": "HKLM\\SYSTEM\\CurrentControlSet\\Services\\RemoteRegistry",
+          "name": "Start",
+          "kind": "DWord",
+          "data": 4
+        }
+      ]
+    },
+    {
+      "id": "itm-9203ede9a0",
+      "type": "registry",
+      "name": "Remove OneDrive bandwidth limit policies",
+      "category": "OneDrive",
+      "requires": "none",
+      "notes": "Deletes the upload/download limit policy values so the sync client uses its defaults.",
+      "ops": [
+        {
+          "action": "deleteValue",
+          "path": "HKLM\\Software\\Policies\\Microsoft\\OneDrive",
+          "name": "AutomaticUploadBandwidthPercentage"
+        },
+        {
+          "action": "deleteValue",
+          "path": "HKCU\\Software\\Policies\\Microsoft\\OneDrive",
+          "name": "UploadBandwidthLimit"
+        },
+        {
+          "action": "deleteValue",
+          "path": "HKCU\\Software\\Policies\\Microsoft\\OneDrive",
+          "name": "DownloadBandwidthLimit"
+        }
+      ]
+    },
+    {
+      "id": "itm-192d6e5747",
+      "type": "registry",
+      "name": "Show the System unattended sleep timeout in Power Options",
+      "category": "Power",
+      "requires": "reboot",
+      "notes": "Unhides Sleep > System unattended sleep timeout in Power Options > Advanced settings (Attributes: 1 = hidden, 2 = shown). Same as: powercfg -attributes SUB_SLEEP UNATTENDSLEEP -ATTRIB_HIDE",
+      "offOps": [
+        {
+          "action": "set",
+          "path": "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Power\\PowerSettings\\238C9FA8-0AAD-41ED-83F4-97BE242C8F20\\7bc4a2f9-d8fc-4469-b07b-33eb785aaca0",
+          "name": "Attributes",
+          "kind": "DWord",
+          "data": 1
+        }
+      ],
+      "ops": [
+        {
+          "action": "set",
+          "path": "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Power\\PowerSettings\\238C9FA8-0AAD-41ED-83F4-97BE242C8F20\\7bc4a2f9-d8fc-4469-b07b-33eb785aaca0",
+          "name": "Attributes",
+          "kind": "DWord",
+          "data": 2
+        }
+      ]
+    }
+  ],
+  "profiles": [
+    {
+      "id": "prf-sample01",
+      "name": "Everyday desktop",
+      "description": "Starter set: File Explorer, taskbar, Start and dark mode",
+      "items": [
+        "itm-sample01",
+        "itm-sample02",
+        "itm-sample03",
+        "itm-sample04",
+        "itm-sample05",
+        "itm-sample06",
+        "itm-sample07"
+      ],
+      "off": []
+    },
+    {
+      "id": "prf-sample02",
+      "name": "Minimal (VMs)",
+      "description": "Just the File Explorer basics",
+      "items": [
+        "itm-sample01",
+        "itm-sample02"
+      ],
+      "off": []
+    }
+  ],
+  "settings": {
+    "snapshotRoots": [
+      "HKCU\\Software",
+      "HKCU\\Control Panel",
+      "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion",
+      "HKLM\\SOFTWARE\\Policies",
+      "HKLM\\SYSTEM\\CurrentControlSet\\Control"
+    ],
+    "snapshotExcludes": [
+      "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\UserAssist",
+      "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\RecentDocs",
+      "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\ComDlg32",
+      "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\SessionInfo",
+      "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\FeatureUsage",
+      "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\TypedPaths",
+      "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\RunMRU",
+      "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\CloudStore",
+      "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Search\\RecentApps",
+      "HKCU\\Software\\Microsoft\\Windows\\Shell\\BagMRU",
+      "HKCU\\Software\\Microsoft\\Windows\\Shell\\Bags",
+      "HKCU\\Software\\Classes\\Local Settings\\Software\\Microsoft\\Windows\\Shell",
+      "HKCU\\Software\\Classes\\Local Settings\\MuiCache",
+      "HKCU\\Software\\Microsoft\\Windows NT\\CurrentVersion\\AppCompatFlags\\Compatibility Assistant",
+      "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Installer",
+      "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Component Based Servicing",
+      "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Appx",
+      "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\SideBySide",
+      "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\WINEVT",
+      "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Diagnostics"
+    ],
+    "folderRoot": "%OneDrive%\\Data"
+  }
+}

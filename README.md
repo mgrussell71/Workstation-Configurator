@@ -1,0 +1,171 @@
+# Workstation Configurator
+
+A portable app for capturing the Windows 11 settings you customize and re-applying them on every new PC.
+It is a folder of PowerShell and HTML: nothing to install, nothing to compile. It runs on the
+Windows PowerShell 5.1 that ships with every Windows 11 install.
+
+## Start it
+
+Double-click **`Start.cmd`**.
+
+1. Approve the UAC prompt (one prompt per session).
+2. The app opens in an Edge app window. A minimized "Workstation Configurator server" window
+   sits on the taskbar; closing it (or **Quit** in the app) stops the app. It also stops by itself
+   after 30 minutes with no window open. **Restart app** restarts the server with the same admin rights
+   (no new UAC prompt) and reloads the window, e.g. after updating the app files or editing `config.json` by hand.
+
+Options (pass to `Start.cmd`):
+
+| Option | Effect |
+|---|---|
+| `-NoElevate` | Don't ask for admin rights. HKCU changes work, HKLM changes fail. |
+| `-BrowserTab` | Open in your default browser as a normal tab instead of an Edge app window. |
+| `-ConfigDir "D:\path"` | Use a different config folder for this run. |
+
+## Where your settings live
+
+```
+Start.cmd
+app\                     the app (PowerShell server, HTML UI)
+config\
+  starter.json           the starting library shipped with the app
+  config.json            your library of settings + profiles (the part you care about)
+  config.json.bak        previous version, written on every save
+  machines\<PC>-<id>\    per-PC data: undo.json, key backups, logs\
+```
+
+Keep the whole folder in OneDrive/Dropbox and it follows you to every PC.
+To keep the app in one place and the config in another, create `config-path.txt` next to
+`Start.cmd` containing one line, e.g. `%OneDrive%\WorkstationConfig`.
+
+On first run the app copies `starter.json` to `config.json`. `config.json` is yours and is not
+tracked by git, so your own edits and folder targets never end up in the repo.
+
+`config.json` is plain, readable JSON and can be edited by hand. If you edit it on two PCs
+at the same moment, OneDrive will create a conflict copy; pick one and delete the other.
+
+## Using it
+
+**Library**: every saved setting ("item"), grouped by category.
+- Items are **toggles**: each has an **On** state (what the item does) and usually an **Off** state (the reverse,
+  normally the Windows default). The **On | Off** switch on a row applies that state straight away.
+- **Check status**: compares each item with this PC, read-only. It also runs by itself when the app opens. Toggles show **On**, **Off** or **Custom**
+  (neither); items without an Off state show Applied / Partly applied / Not applied.
+- **Apply selected**: writes the selected items (On, or Off where the chosen profile says so). **Turn off selected**
+  applies their Off state. The values they replace are saved first.
+- **Undo selected**: restores the values from before the item was first applied on this PC (whether On or Off).
+- After applying, the app tells you if Explorer needs a restart (one click), or if you need to sign out or reboot.
+- Pick a **profile** at the top to see only that profile's items; *Select: not yet applied* then *Apply* is the
+  quickest way to set up a new PC.
+
+**Add settings**: five ways to capture a setting:
+- **Import .reg**: load `.reg` files (any encoding, REGEDIT4 or 5.00) or paste text. Comment lines above a key
+  or value become item names; decorated headings like `;---- EXPLORER ----` become categories. Lines that
+  can't be used are listed rather than silently dropped. Duplicates of existing items are unticked.
+- **Read from this PC**: browse to a key and capture its current values.
+- **Watch for changes**: take a snapshot, change something in Windows Settings, click Compare, and keep the
+  registry changes you want. The snapshot scope and the list of noisy keys to ignore are editable.
+- **Power setting**: power plan settings (sleep timeouts, lid and button actions...) are stored per plan, not
+  as one registry value, so they have their own tab. Enter a setting GUID or alias (`SUB_SLEEP UNATTENDSLEEP`),
+  a `...\Power\PowerSettings\...` registry path, or a whole `powercfg /setacvalueindex` command. The app checks
+  that the setting exists on this PC, shows its range or choices and current values, and can also unhide it
+  in Power Options.
+- **Blank item**: type path, value name, type and data yourself.
+
+**Folders**: move your user folders (Desktop, Documents, Downloads, Pictures, Music, Videos, Favorites,
+Saved Games, Links, Contacts, Searches) to one place, such as a folder in OneDrive.
+- Set a **folder root** once (e.g. `%OneDrive%\Data`). Each folder's target is a name under the root
+  (`Desktop - Home`) or a full path.
+- Targets are worked out on each PC: `%OneDrive%`, `%USERPROFILE%`, `%USERNAME%` and `%MACHINE%` (the PC's
+  name) all work. Tick **Per PC** to give a folder its own copy on each PC (`Desktop - OFFICE-PC`); otherwise all
+  your PCs share it.
+- Each folder is an On/Off item (category *Folders* in the Library, so profiles can include them): On points
+  Windows at the target, Off puts the folder back in the user profile.
+- Applying shows how many files are in the old folder and asks, per folder, whether to **move**, **copy** or
+  **leave** them. Files are never overwritten: a name that already exists in the new folder stays in the old one.
+  Folders nested inside the old one (e.g. Saved Games inside Documents) are not moved with it.
+- Undo puts the location back but does not move files back; turn the folder Off and choose Move for that.
+- Sign out and back in afterwards so every app uses the new location. If a OneDrive policy manages known
+  folders on the PC, the tab says so.
+
+**Profiles**: named subsets of the library (e.g. *Work laptop*, *Home desktop*, *VM*). For each toggle a profile
+can apply On or Off.
+
+**Logs**: every apply and undo run on this PC.
+
+## Item format
+
+```json
+{
+  "id": "itm-1a2b3c4d5e",
+  "type": "registry",
+  "name": "Show file extensions",
+  "category": "File Explorer",
+  "requires": "explorer",            // none | explorer | signout | reboot
+  "notes": "",
+  "ops": [
+    { "action": "set", "path": "HKCU\\Software\\...\\Advanced", "name": "HideFileExt", "kind": "DWord", "data": 0 },
+    { "action": "deleteValue", "path": "HKCU\\...", "name": "Something" },
+    { "action": "deleteKey",   "path": "HKCU\\Software\\OldThing" },
+    { "action": "createKey",   "path": "HKCU\\Software\\NewThing" },
+    { "action": "power", "subgroup": "238c9fa8-...", "setting": "7bc4a2f9-...", "label": "Sleep > ...", "ac": 0, "dc": 0 }
+  ],
+  "offOps": [                        // optional: the Off (reverse) state, same op format
+    { "action": "set", "path": "HKCU\\Software\\...\\Advanced", "name": "HideFileExt", "kind": "DWord", "data": 1 }
+  ]
+}
+```
+
+`kind` / `data`: `String`, `ExpandString` (text, kept unexpanded), `MultiString` (array of text),
+`DWord` (number), `QWord` (number as text), `Binary` / `None` (hex bytes `"01,00,ff"`).
+`name: ""` is the key's (Default) value.
+
+A profile lists its item ids in `items`; ids also listed in `off` are applied in their Off state.
+
+`power` ops set a power setting in the plan that is **active when you apply** (like `powercfg ... SCHEME_CURRENT`)
+and take effect immediately. `subgroup` / `setting` are GUIDs or powercfg aliases; `ac` (plugged in) and `dc`
+(on battery) are numbers in the setting's units, or `null` to leave that side alone. Items with power ops have
+`"type": "power"`; one item can mix registry and power ops. Undo restores the previous values in the same plan.
+Export profile writes power ops as `powercfg` commands in comments, because a `.reg` file cannot change them.
+
+`folder` ops (`{ "action": "folder", "folder": "Desktop", "path": "%ROOT%\\Desktop" }`, item `"type": "folder"`)
+redirect a user folder. `folder` is one of `Desktop`, `Documents`, `Downloads`, `Pictures`, `Music`, `Videos`,
+`Favorites`, `SavedGames`, `Links`, `Contacts`, `Searches`. `%ROOT%` is `settings.folderRoot`. Applying writes
+`HKCU\...\Explorer\User Shell Folders` (plus the other names Windows keeps for the same folder, and the
+`Shell Folders` cache) with the target resolved for this PC, using `%USERPROFILE%` when it is inside the profile.
+Export profile lists folder ops as comments.
+
+## Safety notes
+
+- The app only listens on `localhost`, and every API call needs a random per-session token.
+- Before an item deletes a key, the key is exported to `machines\<PC>\keys\` so Undo can re-import it.
+  Deleting a top-level key (e.g. `HKLM\SOFTWARE`) is refused.
+- If you elevate with a *different* admin account, HKCU settings are still applied to the signed-in user
+  (the app writes to `HKEY_USERS\<your SID>`), and the header says so.
+- The app never runs your browser or Explorer as administrator.
+
+## Managed (work) PCs
+
+`Start.cmd` checks before starting and explains what is blocking it:
+- **Constrained Language Mode** (AppLocker/WDAC): the app cannot run.
+- **Execution policy set by Group Policy to AllSigned/Restricted**: the app cannot run.
+- **Group Policy RemoteSigned + files marked as downloaded**: it prints the `Unblock-File` command to run once.
+
+The app does not try to bypass your organization's policies.
+
+## Tests
+
+```powershell
+powershell -File tests\Test-RegistryEngine.ps1   # sandbox key only: HKCU\Software\WorkstationConfiguratorTest
+powershell -File tests\Test-PowerEngine.ps1      # reads power settings; nudges one value by 1 s, then restores it
+powershell -File tests\Test-FolderEngine.ps1     # scratch key HKCU\Software\WcTest-Folders + temp folders; redirects nothing
+node tests\regparse.test.js                      # .reg parser + parse-only pass over "Archive\Tweaks\" if present
+# API test: start a server first, then
+powershell -File app\Server.ps1 -Port 18765 -Token testtoken123 -ConfigDir $env:TEMP\wc-test -TestFolderKey HKCU\Software\WorkstationConfiguratorTest\Folders
+powershell -File tests\Test-ServerApi.ps1
+```
+
+## Roadmap (Phase 2)
+
+winget app installs, Windows optional features, services, choosing/importing whole power plans, environment variables/PATH,
+files and dotfiles, and *Export profile as a standalone .ps1* for unattended builds.

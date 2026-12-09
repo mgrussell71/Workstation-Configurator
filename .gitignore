@@ -1,0 +1,11 @@
+# Old scripts and .reg files kept locally for reference, not part of the app
+/Archive/
+
+# Per-PC state (undo data, key backups, logs) - stays with the PC / synced folder, not in git
+config/machines/
+config/*.bak
+config/*.tmp
+config-path.txt
+
+# Your personal library - the repo ships config/starter.json instead
+config/config.json

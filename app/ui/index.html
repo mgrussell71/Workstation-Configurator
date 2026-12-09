@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Workstation Configurator</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='1' y='1' width='6' height='6' rx='1' fill='%232563eb'/%3E%3Crect x='9' y='1' width='6' height='6' rx='1' fill='%2393c5fd'/%3E%3Crect x='1' y='9' width='6' height='6' rx='1' fill='%2393c5fd'/%3E%3Crect x='9' y='9' width='6' height='6' rx='1' fill='%232563eb'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">Workstation Configurator</div>
+  <div id="machine" class="machine"></div>
+  <button id="btnRestartExplorer" class="ghost small" title="Restart Windows Explorer (taskbar, desktop and File Explorer windows)">Restart Explorer</button>
+  <button id="btnRestartApp" class="ghost small" title="Restart the configurator: reloads the app and your library, keeps the same window and admin rights">Restart app</button>
+  <button id="btnQuit" class="ghost small" title="Stop the local server">Quit</button>
+</header>
+<div id="warnings"></div>
+
+<nav class="tabs">
+  <button data-tab="library" class="active">Library</button>
+  <button data-tab="add">Add settings</button>
+  <button data-tab="folders">Folders</button>
+  <button data-tab="profiles">Profiles</button>
+  <button data-tab="logs">Logs</button>
+</nav>
+
+<main>
+  <!-- LIBRARY -->
+  <section id="tab-library" class="tab active">
+    <div class="libhead">
+    <div class="toolbar">
+      <label class="inline">Profile <select id="libProfile"></select></label>
+      <select id="libCategory"></select>
+      <input id="libSearch" type="search" placeholder="Search names, paths, notes">
+      <span class="spacer"></span>
+      <button id="btnCheck">Check status</button>
+      <button id="btnApply" class="primary" title="Apply each checked item: On, or the state the chosen profile sets">Apply selected</button>
+      <button id="btnTurnOff" title="Apply the Off (reverse) state of each checked item">Turn off selected</button>
+      <button id="btnUndo">Undo selected</button>
+      <button id="btnSaveProfile" title="Save the checked tweaks as a profile">Save as profile</button>
+      <button id="btnExportProfile" hidden title="Download this profile as a single .reg file">Export profile</button>
+    </div>
+    <div class="toolbar sub">
+      <span id="libSummary" class="muted"></span>
+      <span class="spacer"></span>
+      <span class="muted">Select:</span>
+      <button class="link" id="selAll">all shown</button>
+      <button class="link" id="selNeeds">not yet applied</button>
+      <button class="link" id="selNone">none</button>
+      <button class="link" id="expandAll">expand all</button>
+      <button class="link" id="collapseAll">collapse all</button>
+    </div>
+    <div id="applyBanner"></div>
+    </div>
+    <div id="libList"></div>
+  </section>
+
+  <!-- ADD -->
+  <section id="tab-add" class="tab">
+    <div class="toolbar">
+      <nav class="subtabs">
+        <button data-sub="import" class="active">Import .reg</button>
+        <button data-sub="read">Read from this PC</button>
+        <button data-sub="watch">Watch for changes</button>
+        <button data-sub="power">Power setting</button>
+        <button data-sub="blank">Blank item</button>
+      </nav>
+      <span class="spacer"></span>
+      <label class="inline">Also add new items to profile <select id="addProfile"></select></label>
+    </div>
+
+    <div id="sub-import" class="subtab active">
+      <p class="hint">Load one or more <code>.reg</code> files, or paste .reg text. Comment lines (<code>; Show file extensions</code>) above a key or value become item names; decorated headings (<code>;---- EXPLORER ----</code>) become categories. Nothing is applied until you apply it from the Library.</p>
+      <div class="row">
+        <input type="file" id="impFiles" accept=".reg" multiple>
+        <span id="impFileInfo" class="muted"></span>
+        <button id="impClearFiles" class="link">clear files</button>
+      </div>
+      <textarea id="impText" rows="7" spellcheck="false" placeholder="Windows Registry Editor Version 5.00&#10;&#10;; Show file extensions&#10;[HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced]&#10;&quot;HideFileExt&quot;=dword:00000000"></textarea>
+      <div class="row">
+        <label class="inline">Group into
+          <select id="impGroup">
+            <option value="section">one item per commented section</option>
+            <option value="file">one item per file</option>
+            <option value="key">one item per registry key</option>
+          </select>
+        </label>
+        <label class="inline">Category <input id="impCategory" list="categoryList" placeholder="from file headings, else Imported"></label>
+        <button id="btnParse" class="primary">Preview</button>
+      </div>
+      <div id="impPreview"></div>
+    </div>
+
+    <div id="sub-read" class="subtab">
+      <p class="hint">Browse a key on this PC and capture its current values as a library item.</p>
+      <div class="row">
+        <input id="readPath" class="grow mono" spellcheck="false" placeholder="HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced">
+        <button id="btnRead" class="primary">Read</button>
+      </div>
+      <div id="readResult"></div>
+    </div>
+
+    <div id="sub-watch" class="subtab">
+      <ol class="steps">
+        <li>Take a <b>before</b> snapshot.</li>
+        <li>Change the setting in Windows (Settings app, Control Panel, an app's options...).</li>
+        <li>Click <b>Compare</b> to see which registry values changed, then save the ones you want.</li>
+      </ol>
+      <details class="scope">
+        <summary>Snapshot scope</summary>
+        <div class="grid2">
+          <label>Keys to watch (one per line)<textarea id="watchRoots" rows="7" spellcheck="false" class="mono"></textarea></label>
+          <label>Ignore these keys (noisy, one per line)<textarea id="watchExcludes" rows="7" spellcheck="false" class="mono"></textarea></label>
+        </div>
+        <button id="btnSaveScope" class="small">Save as default scope</button>
+        <button id="btnResetScope" class="small ghost">Reset to built-in defaults</button>
+      </details>
+      <div class="row">
+        <button id="btnSnap" class="primary">Take before snapshot</button>
+        <button id="btnDiff" disabled>Compare now</button>
+        <span id="watchStatus" class="muted"></span>
+      </div>
+      <div id="watchResult"></div>
+    </div>
+
+    <div id="sub-power" class="subtab">
+      <p class="hint">Power plan settings (sleep timeouts, lid and button actions...) are not plain registry values, so they are captured here. Enter a setting GUID or alias, a group and setting pair, a <code>PowerSettings</code> registry path, or a whole <code>powercfg /setacvalueindex</code> command. Run <code>powercfg /qh</code> to list every setting.</p>
+      <div class="row">
+        <input id="pwQuery" class="grow mono" spellcheck="false" placeholder="SUB_SLEEP UNATTENDSLEEP">
+        <button id="btnPwLookup" class="primary">Look up</button>
+      </div>
+      <div id="pwResult"></div>
+    </div>
+
+    <div id="sub-blank" class="subtab">
+      <p class="hint">Create an item by hand: type the key path, value name, type and data.</p>
+      <button id="btnBlank" class="primary">New blank item</button>
+    </div>
+  </section>
+
+  <!-- FOLDERS -->
+  <section id="tab-folders" class="tab">
+    <p class="hint">Move your user folders (Desktop, Documents, Downloads...) to one place, such as a folder in OneDrive. Each folder is an On/Off item: On points Windows at the new location, Off puts it back in the user profile.</p>
+    <div id="folderView"></div>
+  </section>
+
+  <!-- PROFILES -->
+  <section id="tab-profiles" class="tab">
+    <div class="split">
+      <aside>
+        <div id="profList"></div>
+        <button id="btnNewProfile" class="small">+ New profile</button>
+      </aside>
+      <div id="profDetail" class="grow"></div>
+    </div>
+  </section>
+
+  <!-- LOGS -->
+  <section id="tab-logs" class="tab">
+    <div class="split">
+      <aside id="logList"></aside>
+      <pre id="logView" class="grow log"></pre>
+    </div>
+  </section>
+</main>
+
+<footer id="footerInfo" class="muted"></footer>
+
+<datalist id="categoryList"></datalist>
+
+<dialog id="editor">
+  <h2 id="edTitle">Edit item</h2>
+  <div class="grid2">
+    <label>Name<input id="edName"></label>
+    <label>Category<input id="edCategory" list="categoryList"></label>
+    <label>After applying, needs<select id="edRequires"></select></label>
+    <label>Notes<textarea id="edNotes" rows="2"></textarea></label>
+  </div>
+  <h3>On <span class="muted small">- what applying this item does</span></h3>
+  <div id="edOps" class="opsedit"></div>
+  <button id="edAddOp" class="small" data-addop="edOps">+ Add operation</button>
+  <h3>Off <span class="muted small">- the reverse, usually the Windows default. Leave empty if the item has no Off state.</span></h3>
+  <div id="edOffOps" class="opsedit"></div>
+  <button id="edAddOffOp" class="small" data-addop="edOffOps">+ Add operation</button>
+  <div id="edError" class="error"></div>
+  <div class="dlg-actions">
+    <button id="edCancel">Cancel</button>
+    <button id="edSave" class="primary">Save</button>
+  </div>
+</dialog>
+
+<dialog id="confirmDlg">
+  <h2 id="cfTitle"></h2>
+  <div id="cfBody"></div>
+  <div class="dlg-actions">
+    <button id="cfCancel">Cancel</button>
+    <button id="cfOk" class="primary">OK</button>
+  </div>
+</dialog>
+
+<div id="busy" hidden><div class="spinner"></div><div id="busyText"></div></div>
+<div id="toast"></div>
+
+<script src="regparse.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

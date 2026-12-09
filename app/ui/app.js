@@ -1,0 +1,1650 @@
+/* app.js - Workstation Configurator UI. Talks to Server.ps1 over /api with the session token. */
+(function () {
+  'use strict';
+
+  // ------------------------------------------------------------------ basics
+  const $ = (s, r) => (r || document).querySelector(s);
+  const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+  const KINDS = ['String', 'ExpandString', 'MultiString', 'DWord', 'QWord', 'Binary', 'None'];
+  const ACTIONS = { set: 'Set value', deleteValue: 'Delete value', deleteKey: 'Delete key', createKey: 'Create key', power: 'Power setting' };
+  // User folders that can be redirected (key = the folder op's "folder"; label = also the default name under the profile).
+  const FOLDERS = [['Desktop', 'Desktop'], ['Documents', 'Documents'], ['Downloads', 'Downloads'], ['Pictures', 'Pictures'], ['Music', 'Music'],
+    ['Videos', 'Videos'], ['Favorites', 'Favorites'], ['SavedGames', 'Saved Games'], ['Links', 'Links'], ['Contacts', 'Contacts'], ['Searches', 'Searches']];
+  const PER_PC = ' - %MACHINE%';
+  const REQUIRES = { none: 'Nothing', explorer: 'Explorer restart', signout: 'Sign out', reboot: 'Reboot' };
+  const REQ_RANK = { none: 0, explorer: 1, signout: 2, reboot: 3 };
+  const STATUS = { applied: 'Applied', partial: 'Partly applied', notApplied: 'Not applied', error: 'Error', empty: 'No operations', unsupported: 'Unsupported' };
+
+  const DEFAULT_ROOTS = [
+    'HKCU\\Software',
+    'HKCU\\Control Panel',
+    'HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion',
+    'HKLM\\SOFTWARE\\Policies',
+    'HKLM\\SYSTEM\\CurrentControlSet\\Control'
+  ];
+  const DEFAULT_EXCLUDES = [
+    'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\UserAssist',
+    'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\RecentDocs',
+    'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\ComDlg32',
+    'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\SessionInfo',
+    'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\FeatureUsage',
+    'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\TypedPaths',
+    'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\RunMRU',
+    'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\CloudStore',
+    'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Search\\RecentApps',
+    'HKCU\\Software\\Microsoft\\Windows\\Shell\\BagMRU',
+    'HKCU\\Software\\Microsoft\\Windows\\Shell\\Bags',
+    'HKCU\\Software\\Classes\\Local Settings\\Software\\Microsoft\\Windows\\Shell',
+    'HKCU\\Software\\Classes\\Local Settings\\MuiCache',
+    'HKCU\\Software\\Microsoft\\Windows NT\\CurrentVersion\\AppCompatFlags\\Compatibility Assistant',
+    'HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Installer',
+    'HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Component Based Servicing',
+    'HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Appx',
+    'HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\SideBySide',
+    'HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\WINEVT',
+    'HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Diagnostics'
+  ];
+
+  // ------------------------------------------------------------------ token + API
+  let token = sessionStorage.getItem('wcToken') || '';
+  const tm = /token=([0-9A-Za-z]+)/.exec(location.hash);
+  if (tm) {
+    token = tm[1];
+    sessionStorage.setItem('wcToken', token);
+    history.replaceState(null, '', location.pathname);
+  }
+
+  let serverDown = false;
+  async function api(method, path, body) {
+    const opt = { method, headers: { 'X-Token': token } };
+    if (body !== undefined) {
+      opt.headers['Content-Type'] = 'application/json';
+      opt.body = typeof body === 'string' ? body : JSON.stringify(body);
+    }
+    let res;
+    try { res = await fetch(path, opt); } catch (e) {
+      setServerDown();
+      throw new Error('The configurator server is not running. Start it again with Start.cmd.');
+    }
+    const text = await res.text();
+    let data = null;
+    try { data = text ? JSON.parse(text) : null; } catch (e) { data = text; }
+    if (!res.ok) throw new Error((data && data.error) || ('HTTP ' + res.status));
+    return data;
+  }
+
+  function setServerDown() {
+    if (serverDown) return;
+    serverDown = true;
+    $('#warnings').insertAdjacentHTML('afterbegin', '<div class="banner bad">The configurator server has stopped. Run Start.cmd again to keep working.</div>');
+  }
+
+  // ------------------------------------------------------------------ state
+  const state = {
+    info: null,
+    config: null,
+    status: {},           // itemId -> status result
+    undoIds: new Set(),
+    selected: new Set(),
+    expanded: new Set(),
+    profileId: '',
+    search: '',
+    category: '',
+    editProfileId: '',
+    importFiles: [],
+    importCands: [],
+    importWarnings: [],
+    readData: null,
+    readSel: new Set(),
+    diff: null,
+    power: null,
+    folders: null         // GET /api/folders: where each user folder points on this PC
+  };
+
+  function randHex(n) {
+    const a = new Uint8Array(n); crypto.getRandomValues(a);
+    return Array.from(a, b => b.toString(16).padStart(2, '0')).join('');
+  }
+  const newItemId = () => 'itm-' + randHex(5);
+  const newProfileId = () => 'prf-' + randHex(5);
+
+  function normalizeConfig(c) {
+    if (!c || typeof c !== 'object' || Array.isArray(c)) c = {};
+    const out = { schemaVersion: 1, items: [], profiles: [], settings: {} };
+    out.items = Array.isArray(c.items) ? c.items : [];
+    out.profiles = Array.isArray(c.profiles) ? c.profiles : [];
+    out.settings = c.settings && typeof c.settings === 'object' ? c.settings : {};
+    for (const it of out.items) {
+      if (!it.id) it.id = newItemId();
+      if (!it.type) it.type = 'registry';
+      if (!Array.isArray(it.ops)) it.ops = [];
+      if (it.offOps !== undefined && !Array.isArray(it.offOps)) delete it.offOps;
+      if (!it.name) it.name = 'Untitled';
+    }
+    for (const p of out.profiles) {
+      if (!p.id) p.id = newProfileId();
+      if (!Array.isArray(p.items)) p.items = [];
+      if (!Array.isArray(p.off)) p.off = [];
+    }
+    if (!Array.isArray(out.settings.snapshotRoots)) out.settings.snapshotRoots = DEFAULT_ROOTS.slice();
+    if (!Array.isArray(out.settings.snapshotExcludes)) out.settings.snapshotExcludes = DEFAULT_EXCLUDES.slice();
+    if (typeof out.settings.folderRoot !== 'string') out.settings.folderRoot = '';
+    return out;
+  }
+
+  let saveChain = Promise.resolve();
+  function saveConfig() {
+    const text = JSON.stringify(state.config, null, 2);
+    saveChain = saveChain
+      .then(() => api('PUT', '/api/config', text))
+      .catch(e => toast('Could not save the library: ' + e.message, 'error'));
+    return saveChain;
+  }
+  let saveTimer;
+  function saveSoon() { clearTimeout(saveTimer); saveTimer = setTimeout(saveConfig, 400); }
+
+  // ------------------------------------------------------------------ ui helpers
+  let toastTimer;
+  function toast(msg, kind) {
+    const t = $('#toast');
+    t.textContent = msg;
+    t.className = 'show ' + (kind || '');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { t.className = ''; }, kind === 'error' ? 9000 : 3500);
+  }
+
+  async function busy(label, fn) {
+    $('#busyText').textContent = label;
+    $('#busy').hidden = false;
+    try { return await fn(); }
+    catch (e) { toast(e.message, 'error'); return undefined; }
+    finally { $('#busy').hidden = true; }
+  }
+
+  function confirmDialog(title, html, okLabel, danger) {
+    return new Promise(resolve => {
+      const d = $('#confirmDlg');
+      $('#cfTitle').textContent = title;
+      $('#cfBody').innerHTML = html;
+      const ok = $('#cfOk');
+      ok.textContent = okLabel || 'OK';
+      ok.className = danger ? 'primary danger-bg' : 'primary';
+      const done = v => { d.close(); ok.onclick = null; $('#cfCancel').onclick = null; d.oncancel = null; resolve(v); };
+      ok.onclick = () => done(true);
+      $('#cfCancel').onclick = () => done(false);
+      d.oncancel = () => done(false);
+      d.showModal();
+    });
+  }
+
+  const firstLine = s => String(s || '').split('\n')[0];
+  const opName = n => (n === '' || n == null ? '(Default)' : n);
+  const isPower = o => o && o.action === 'power';
+  const isFolder = o => o && o.action === 'folder';
+  const isFolderItem = it => it && (it.type === 'folder' || (it.ops || []).some(isFolder));
+  const folderLabel = key => (FOLDERS.find(f => f[0] === key) || [key, key])[1];
+  const hivesOf = ops => Array.from(new Set(ops.map(o => isPower(o) ? 'Power plan' : isFolder(o) ? 'User folder' : String(o.path || '').split('\\')[0]))).join(', ');
+  const itemTypeOf = ops => (ops.some(isFolder) ? 'folder' : ops.some(isPower) ? 'power' : 'registry');
+  function fmtBytes(n) {
+    n = Number(n) || 0;
+    const u = ['bytes', 'KB', 'MB', 'GB', 'TB'];
+    let i = 0;
+    while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
+    return (i ? n.toFixed(n < 10 ? 1 : 0) : n) + ' ' + u[i];
+  }
+  const hasVal = v => v !== undefined && v !== null && v !== '';
+
+  // "120" seconds -> "120 (2 min)"
+  function fmtPowerVal(v, units) {
+    if (!hasVal(v)) return '<span class="muted">unchanged</span>';
+    const n = Number(v);
+    let extra = '';
+    if (/^seconds$/i.test(units || '') && n >= 60) extra = n % 3600 === 0 ? `${n / 3600} h` : n % 60 === 0 ? `${n / 60} min` : '';
+    return esc(n) + (units ? ` <span class="muted">${esc(String(units).toLowerCase())}</span>` : '') + (extra ? ` <span class="muted">(${extra})</span>` : '');
+  }
+  const powerPair = (ac, dc, units) => `<span class="kind">AC</span> ${fmtPowerVal(ac, units)} &nbsp; <span class="kind">DC</span> ${fmtPowerVal(dc, units)}`;
+  const powerName = o => o.label || `${o.subgroup || ''} ${o.setting || ''}`.trim();
+  const categories = () => Array.from(new Set(state.config.items.map(i => i.category || 'Uncategorized'))).sort((a, b) => a.localeCompare(b));
+  const profileById = id => state.config.profiles.find(p => p.id === id);
+  const itemById = id => state.config.items.find(i => i.id === id);
+
+  // Toggles: item.ops is the On state, item.offOps (optional) the Off / reverse state.
+  const hasOff = it => Array.isArray(it.offOps) && it.offOps.length > 0;
+  const allOps = it => it.ops.concat(it.offOps || []);
+  const opsFor = (it, which) => (which === 'off' ? it.offOps || [] : it.ops);
+  // The state an item should be in: Off if the profile shown in the Library sets it Off, otherwise On.
+  function wantedState(it) {
+    const p = profileById(state.profileId);
+    return p && hasOff(it) && p.off.includes(it.id) ? 'off' : 'on';
+  }
+  // Does this PC already have the item in the wanted state?
+  function isInWantedState(it) {
+    const st = state.status[it.id];
+    if (!st) return null;
+    if (hasOff(it) && st.state) return st.state === wantedState(it);
+    return st.status === 'applied';
+  }
+
+  function fmtData(kind, data) {
+    switch (kind) {
+      case 'DWord': {
+        const n = Number(data);
+        return `<span class="kind">DWORD</span> ${esc(n)} <span class="muted">(0x${(n >>> 0).toString(16)})</span>`;
+      }
+      case 'QWord': return `<span class="kind">QWORD</span> ${esc(data)}`;
+      case 'MultiString': {
+        const arr = Array.isArray(data) ? data : [data];
+        return `<span class="kind">MULTI</span> ${arr.length ? arr.map(x => `<code>${esc(x)}</code>`).join(' ') : '<span class="muted">(empty)</span>'}`;
+      }
+      case 'Binary':
+      case 'None': {
+        const t = String(data || '');
+        return `<span class="kind">${kind === 'None' ? 'NONE' : 'BINARY'}</span> <code>${esc(t.length > 72 ? t.slice(0, 72) + '...' : t)}</code>`;
+      }
+      case 'ExpandString': return `<span class="kind">EXPAND</span> <code>${esc(data)}</code>`;
+      case 'String': return `<span class="kind">SZ</span> <code>${esc(data)}</code>`;
+      default: return `<span class="kind">${esc(kind || '?')}</span> <code>${esc(data)}</code>`;
+    }
+  }
+
+  function opsTableHtml(ops, st) {
+    const showSt = !!(st && st.ops && st.ops.length);
+    let h = `<table class="ops"><thead><tr><th>Action</th><th>Key</th><th>Value</th><th>Desired</th>${showSt ? '<th>On this PC</th>' : ''}</tr></thead><tbody>`;
+    ops.forEach((o, i) => {
+      if (isFolder(o)) {
+        const s = showSt ? st.ops[i] : null;
+        h += `<tr><td><span class="act folder">Redirect folder</span></td>
+          <td class="path">${esc(folderLabel(o.folder))}</td>
+          <td class="muted">User Shell Folders</td>
+          <td><code>${esc(o.path)}</code>${s && s.current && s.current.target ? `<div class="muted small">on this PC: ${esc(s.current.target)}</div>` : ''}</td>
+          ${showSt ? `<td>${opStatusHtml(s)}</td>` : ''}</tr>`;
+        return;
+      }
+      if (isPower(o)) {
+        h += `<tr><td><span class="act power">${esc(ACTIONS.power)}</span></td>
+          <td class="path">${esc(powerName(o))}<div class="muted mono small">${esc(o.subgroup)} ${esc(o.setting)}</div></td>
+          <td class="muted">active power plan</td>
+          <td>${powerPair(o.ac, o.dc, o.units)}</td>
+          ${showSt ? `<td>${opStatusHtml(st.ops[i])}</td>` : ''}</tr>`;
+        return;
+      }
+      const isVal = o.action === 'set' || o.action === 'deleteValue';
+      h += `<tr><td><span class="act ${esc(o.action)}">${esc(ACTIONS[o.action] || o.action)}</span></td>
+        <td class="path">${esc(o.path)}</td>
+        <td>${isVal ? esc(opName(o.name)) : ''}</td>
+        <td>${o.action === 'set' ? fmtData(o.kind, o.data) : ''}</td>
+        ${showSt ? `<td>${opStatusHtml(st.ops[i])}</td>` : ''}</tr>`;
+    });
+    return h + '</tbody></table>';
+  }
+
+  function opStatusHtml(s) {
+    if (!s) return '';
+    const cls = { match: 'ok', differs: 'warn', missing: '', error: 'bad' }[s.status] || '';
+    const label = { match: 'Matches', differs: 'Differs', missing: 'Missing', error: 'Error' }[s.status] || s.status;
+    let h = `<span class="dot ${cls}"></span>${esc(label)}`;
+    if (s.status !== 'match') {
+      if (s.current && s.current.folder) h += `<div class="cur">now: <code>${esc(s.current.path)}</code>${s.status === 'error' ? `<br><span class="muted">${esc(s.message)}</span>` : ''}</div>`;
+      else if (s.current && s.current.power) h += `<div class="cur">now: ${powerPair(s.current.ac, s.current.dc, s.current.units)}<br><span class="muted">${esc(s.message)}</span></div>`;
+      else if (s.current) h += `<div class="cur">now: ${fmtData(s.current.kind, s.current.data)}</div>`;
+      else if (s.message) h += `<div class="cur">${esc(s.message)}</div>`;
+    }
+    return h;
+  }
+
+  const TOGGLE = { on: 'On', off: 'Off', custom: 'Custom' };
+  const TOGGLE_CLS = { on: 'applied', off: 'off', custom: 'partial' };
+  const statusKey = st => (st && st.state ? st.state : st && st.status);
+  const statusLabel = st => (st && st.state ? TOGGLE[st.state] : STATUS[st.status] || st.status);
+
+  function statusPill(st) {
+    if (!st) return '<span class="pill none">Not checked</span>';
+    if (st.state) {
+      const title = st.state === 'custom' ? 'This PC has neither the On values nor the Off values' : `This PC has the ${TOGGLE[st.state]} values`;
+      return `<span class="pill ${TOGGLE_CLS[st.state]}" title="${esc(title)}">${esc(TOGGLE[st.state])}</span>`;
+    }
+    return `<span class="pill ${esc(st.status)}">${esc(STATUS[st.status] || st.status)}</span>`;
+  }
+
+  // On / Off switch for an item that has a reverse. Clicking a side applies it.
+  function toggleHtml(it, st) {
+    const cur = st && st.state;
+    return `<span class="seg" title="Click On or Off to apply that state now">` +
+      ['on', 'off'].map(w => `<button class="${cur === w ? 'cur' : ''}" data-turn="${w}" data-id="${esc(it.id)}">${TOGGLE[w]}</button>`).join('') + '</span>';
+  }
+
+  function itemSig(it) {
+    return (it.ops || []).map(o => isFolder(o) ? ['folder', String(o.folder).toLowerCase(), String(o.path).toLowerCase()].join('|') : isPower(o) ? ['power', String(o.subgroup).toLowerCase(), String(o.setting).toLowerCase(), o.ac, o.dc].join('|') : [o.action, String(o.path).toLowerCase(), String(o.name || '').toLowerCase(), o.kind || '', JSON.stringify(o.data == null ? '' : o.data)].join('|')).sort().join('\n');
+  }
+
+  function riskTags(ops) {
+    const t = [];
+    if (ops.some(o => o.action === 'deleteKey')) t.push('<span class="tag danger">deletes keys</span>');
+    if (ops.some(o => /^HKLM\\SYSTEM\\/i.test(o.path || ''))) t.push('<span class="tag warn">HKLM\\SYSTEM</span>');
+    return t.join(' ');
+  }
+
+  function requiresOptions(sel) {
+    return Object.keys(REQUIRES).map(k => `<option value="${k}" ${k === sel ? 'selected' : ''}>${esc(REQUIRES[k])}</option>`).join('');
+  }
+
+  // ------------------------------------------------------------------ header / tabs
+  function renderHeader() {
+    const i = state.info;
+    $('#machine').innerHTML =
+      `<span class="chip" title="${esc(i.os)}">${esc(i.machine)}</span>` +
+      (i.isAdmin ? '<span class="chip ok">Administrator</span>' : '<span class="chip warn">Not elevated</span>') +
+      `<span class="chip">${esc(i.user)}</span>`;
+    const w = [];
+    if (!i.isAdmin) w.push('The server is not running as administrator, so changes under HKLM will fail. Restart with Start.cmd and approve the UAC prompt.');
+    if (i.hkcuRedirected) w.push(`Running elevated as ${i.user}. HKCU settings are read and written for the signed-in user ${i.interactiveUser}.`);
+    $('#warnings').innerHTML = w.map(x => `<div class="banner warn">${esc(x)}</div>`).join('');
+    $('#footerInfo').textContent = `Library: ${i.configDir}\\config.json  |  Undo data and logs for this PC: machines\\${i.machineId}  |  ${i.os}`;
+  }
+
+  function showTab(name) {
+    $$('.tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
+    $$('.tab').forEach(s => s.classList.toggle('active', s.id === 'tab-' + name));
+    if (name === 'library') renderLibrary();
+    if (name === 'profiles') renderProfiles();
+    if (name === 'logs') loadLogs();
+    if (name === 'folders') { renderFolders(); loadFolders(true); }
+    if (name === 'add') renderAddProfileSelect();
+  }
+
+  function showSub(name) {
+    $$('.subtabs button').forEach(b => b.classList.toggle('active', b.dataset.sub === name));
+    $$('.subtab').forEach(s => s.classList.toggle('active', s.id === 'sub-' + name));
+  }
+
+  // ------------------------------------------------------------------ library
+  function visibleItems() {
+    let items = state.config.items;
+    if (state.profileId) {
+      const p = profileById(state.profileId);
+      const ids = new Set(p ? p.items : []);
+      items = items.filter(i => ids.has(i.id));
+    }
+    if (state.category) items = items.filter(i => (i.category || 'Uncategorized') === state.category);
+    const q = state.search.trim().toLowerCase();
+    if (q) {
+      items = items.filter(i => [i.name, i.category, i.notes].concat((i.ops || []).map(o => isFolder(o) ? folderLabel(o.folder) + ' ' + o.path : isPower(o) ? powerName(o) + ' ' + o.subgroup + ' ' + o.setting : o.path + ' ' + (o.name || ''))).join(' ').toLowerCase().includes(q));
+    }
+    return items;
+  }
+  const selectedVisible = () => visibleItems().filter(i => state.selected.has(i.id));
+
+  function renderLibrary() {
+    const ps = $('#libProfile');
+    if (state.profileId && !profileById(state.profileId)) state.profileId = '';
+    ps.innerHTML = '<option value="">All items</option>' + state.config.profiles.map(p => `<option value="${esc(p.id)}">${esc(p.name)} (${p.items.length})</option>`).join('');
+    ps.value = state.profileId;
+    const cats = categories();
+    if (state.category && !cats.includes(state.category)) state.category = '';
+    $('#libCategory').innerHTML = '<option value="">All categories</option>' + cats.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join('');
+    $('#libCategory').value = state.category;
+    $('#categoryList').innerHTML = cats.map(c => `<option value="${esc(c)}">`).join('');
+
+    const items = visibleItems();
+    const list = $('#libList');
+    if (!state.config.items.length) {
+      list.innerHTML = `<div class="empty">Your library is empty.<br>Use <b>Add settings</b> to import .reg files, read keys from this PC, or watch for changes.</div>`;
+    } else if (!items.length) {
+      list.innerHTML = '<div class="empty">No items match the current filters.</div>';
+    } else {
+      const groups = new Map();
+      for (const it of items) {
+        const c = it.category || 'Uncategorized';
+        if (!groups.has(c)) groups.set(c, []);
+        groups.get(c).push(it);
+      }
+      let html = '';
+      for (const c of Array.from(groups.keys()).sort((a, b) => a.localeCompare(b))) {
+        const g = groups.get(c).sort((a, b) => a.name.localeCompare(b.name));
+        const all = g.every(i => state.selected.has(i.id));
+        html += `<table class="items"><colgroup><col class="c-cb"><col class="c-name"><col class="c-ops"><col class="c-req"><col class="c-st"><col class="c-act"></colgroup><thead><tr><th class="cb"><input type="checkbox" data-cat="${esc(c)}" ${all ? 'checked' : ''} title="Select all in ${esc(c)}"></th><th colspan="5">${esc(c)}<span class="count">${g.length}</span></th></tr></thead><tbody>`;
+        for (const it of g) html += itemRowHtml(it);
+        html += '</tbody></table>';
+      }
+      list.innerHTML = html;
+    }
+    updateSummary();
+  }
+
+  function itemRowHtml(it) {
+    const st = state.status[it.id];
+    const open = state.expanded.has(it.id);
+    const n = it.ops.length;
+    const off = hasOff(it);
+    const wantOff = off && wantedState(it) === 'off';
+    let detail = '';
+    if (open) {
+      detail = it.notes && it.notes.includes('\n') ? `<div class="notes" style="white-space:pre-wrap;margin-bottom:6px">${esc(it.notes)}</div>` : '';
+      if (off) {
+        detail += `<h4 class="opshead">On</h4>${opsTableHtml(it.ops, st)}<h4 class="opshead">Off</h4>${opsTableHtml(it.offOps, st && st.offOps ? { ops: st.offOps } : null)}`;
+      } else {
+        detail += opsTableHtml(it.ops, st) + '<p class="muted small">No Off (reverse) state. Use Edit to add one.</p>';
+      }
+    }
+    return `<tr class="item" data-id="${esc(it.id)}">
+      <td class="cb"><input type="checkbox" data-sel="${esc(it.id)}" ${state.selected.has(it.id) ? 'checked' : ''}></td>
+      <td class="name"><button class="link" data-toggle="${esc(it.id)}">${open ? '&#9662;' : '&#9656;'} ${esc(it.name)}</button>${wantOff ? ' <span class="tag" title="The chosen profile applies this item\'s Off state">profile: Off</span>' : ''}${it.notes ? `<div class="notes">${esc(firstLine(it.notes))}</div>` : ''}</td>
+      <td class="meta">${n} op${n === 1 ? '' : 's'} &middot; ${esc(hivesOf(allOps(it)))} ${riskTags(allOps(it))}</td>
+      <td class="meta">${it.requires && it.requires !== 'none' ? `<span class="tag">${esc(REQUIRES[it.requires] || it.requires)}</span>` : ''}</td>
+      <td>${statusPill(st)} ${state.undoIds.has(it.id) ? '<span class="tag undo" title="The original values were saved on this PC, so Undo can restore them">undo saved</span>' : ''}</td>
+      <td class="actions">${off ? toggleHtml(it, st) : ''}<button class="small" data-edit="${esc(it.id)}">Edit</button><button class="small ghost danger" data-del="${esc(it.id)}">Delete</button></td>
+    </tr>` + (open ? `<tr class="detail"><td></td><td colspan="5">${detail}</td></tr>` : '');
+  }
+
+  function updateSummary() {
+    const vis = visibleItems();
+    const sel = selectedVisible();
+    const undoable = sel.filter(i => state.undoIds.has(i.id));
+    $('#libSummary').textContent = `${vis.length} item${vis.length === 1 ? '' : 's'} shown, ${sel.length} selected` + (state.checking ? ' - checking this PC...' : '');
+    $('#btnApply').disabled = !sel.length;
+    $('#btnUndo').disabled = !undoable.length;
+    $('#btnCheck').textContent = sel.length ? `Check status (${sel.length})` : 'Check status';
+    $('#btnApply').textContent = sel.length ? `Apply selected (${sel.length})` : 'Apply selected';
+    const offable = sel.filter(hasOff);
+    $('#btnTurnOff').disabled = !offable.length;
+    $('#btnTurnOff').textContent = offable.length ? `Turn off selected (${offable.length})` : 'Turn off selected';
+    $('#btnUndo').textContent = undoable.length ? `Undo selected (${undoable.length})` : 'Undo selected';
+    $('#btnSaveProfile').disabled = !sel.length;
+    $('#btnSaveProfile').textContent = sel.length ? `Save as profile (${sel.length})` : 'Save as profile';
+    const p = profileById(state.profileId);
+    $('#btnExportProfile').hidden = !p;
+    if (p) $('#btnExportProfile').textContent = `Export "${p.name}"`;
+  }
+
+  // ------------------------------------------------------------------ profiles from the Library
+  async function saveSelectionAsProfile() {
+    const sel = selectedVisible();
+    if (!sel.length) return;
+    const profiles = state.config.profiles;
+    const body = `<p>Save the <b>${sel.length}</b> checked tweak${sel.length === 1 ? '' : 's'} as a profile.</p>
+      <div class="grid2">
+        <label>Save to<select id="spTarget"><option value="">New profile</option>${profiles.map(p => `<option value="${esc(p.id)}">${esc(p.name)} (${p.items.length})</option>`).join('')}</select></label>
+        <label id="spNameWrap">New profile name<input id="spName" value="${esc(state.profileId && profileById(state.profileId) ? profileById(state.profileId).name + ' (copy)' : 'New profile')}"></label>
+        <label id="spModeWrap" hidden>For the existing profile<select id="spMode"><option value="add">Add these to it</option><option value="replace">Replace its tweaks with these</option></select></label>
+      </div>
+      <ul class="muted">${sel.slice(0, 10).map(i => `<li>${esc(i.name)}</li>`).join('')}${sel.length > 10 ? `<li>...and ${sel.length - 10} more</li>` : ''}</ul>`;
+    const dlg = confirmDialog('Save as profile', body, 'Save');
+    $('#spTarget').addEventListener('change', e => {
+      $('#spNameWrap').hidden = !!e.target.value;
+      $('#spModeWrap').hidden = !e.target.value;
+    });
+    $('#spName').select();
+    if (!(await dlg)) return;
+    const target = $('#spTarget').value;
+    const ids = sel.map(i => i.id);
+    let p;
+    if (!target) {
+      const name = $('#spName').value.trim() || 'New profile';
+      p = { id: newProfileId(), name, description: '', items: ids, off: sel.filter(i => wantedState(i) === 'off').map(i => i.id) };
+      profiles.push(p);
+    } else {
+      p = profileById(target);
+      p.items = $('#spMode').value === 'replace' ? ids : p.items.concat(ids.filter(id => !p.items.includes(id)));
+      p.off = p.off.filter(id => p.items.includes(id));
+    }
+    await saveConfig();
+    state.profileId = p.id;
+    state.selected.clear();
+    renderLibrary();
+    renderAddProfileSelect();
+    toast(`Profile "${p.name}" now has ${p.items.length} tweak${p.items.length === 1 ? '' : 's'}.`);
+  }
+
+  function exportProfile(p) {
+    // Items the profile sets Off are exported with their Off operations.
+    const items = p.items.map(itemById).filter(Boolean)
+      .map(i => (hasOff(i) && p.off.includes(i.id) ? Object.assign({}, i, { name: i.name + ' (Off)', ops: i.offOps }) : i));
+    const regItems = items.filter(i => i.ops && i.ops.length);
+    if (!regItems.length) { toast('This profile has no tweaks to export.', 'error'); return; }
+    const powerCount = regItems.filter(i => i.ops.some(isPower)).length;
+    let text;
+    try {
+      text = RegParse.toReg(regItems, `Profile: ${p.name} (${regItems.length} tweaks) - exported ${new Date().toLocaleString()} from Workstation Configurator`);
+    } catch (e) { toast('Could not export: ' + e.message, 'error'); return; }
+    const blob = new Blob([RegParse.encodeUtf16(text)], { type: 'application/octet-stream' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = (p.name.replace(/[\\/:*?"<>|]/g, '').trim() || 'profile') + '.reg';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    const skipped = items.length - regItems.length;
+    toast(`Exported ${regItems.length} tweak${regItems.length === 1 ? '' : 's'} to ${a.download}` + (skipped ? ` (${skipped} empty skipped)` : '') + '. Import it with a double-click or "reg import".' +
+      (powerCount ? ` A .reg file cannot change power plans, so ${powerCount} power setting${powerCount === 1 ? ' is' : 's are'} written as powercfg commands in comments.` : ''), powerCount ? 'error' : '');
+  }
+
+  async function restartExplorer() {
+    if (!(await confirmDialog('Restart Explorer', '<p>Restart Windows Explorer now? The taskbar and desktop will disappear for a few seconds and open File Explorer windows will close.</p>', 'Restart'))) return;
+    const x = await busy('Restarting Explorer...', () => api('POST', '/api/explorer/restart'));
+    if (x) toast(x.restarted ? 'Explorer restarted.' : x.message, x.restarted ? '' : 'error');
+  }
+
+  async function refreshUndo() {
+    try {
+      const u = await api('GET', '/api/undo');
+      state.undoIds = new Set(u.itemIds || []);
+    } catch (e) { /* shown elsewhere */ }
+    renderLibrary();
+  }
+
+  async function checkStatus(items, quiet) {
+    if (!items.length) return;
+    const r = await api('POST', '/api/status', { items });
+    for (const s of r.results || []) state.status[s.id] = s;
+    renderLibrary();
+    if (!quiet) {
+      const counts = {};
+      for (const s of r.results || []) { const k = statusLabel(s).toLowerCase(); counts[k] = (counts[k] || 0) + 1; }
+      toast(`Checked ${items.length} item${items.length === 1 ? '' : 's'}: ` + Object.keys(counts).map(k => `${counts[k]} ${k}`).join(', '));
+    }
+  }
+
+  // which: 'wanted' (On, or Off where the shown profile says so), or 'off'.
+  async function applySelected(which) {
+    let items = selectedVisible();
+    let skipped = 0;
+    if (which === 'off') { skipped = items.filter(i => !hasOff(i)).length; items = items.filter(hasOff); }
+    if (!items.length) return;
+    const jobs = items.map(i => ({ item: i, to: which === 'off' ? 'off' : wantedState(i) }));
+    await runApply(jobs, true, skipped);
+  }
+
+  async function runApply(jobs, ask, skipped) {
+    const opsOf = j => opsFor(j.item, j.to);
+    const nOps = jobs.reduce((n, j) => n + opsOf(j).length, 0);
+    const hklm = jobs.filter(j => opsOf(j).some(o => /^HK(LM|CR|U\\|CC)/i.test(o.path || ''))).length;
+    const power = jobs.filter(j => opsOf(j).some(isPower)).length;
+    const dels = jobs.filter(j => opsOf(j).some(o => o.action === 'deleteKey'));
+    const nameOf = j => esc(j.item.name) + (hasOff(j.item) ? ` <span class="tag">${TOGGLE[j.to]}</span>` : '');
+    // Folders: always ask what to do with the files already in the old location.
+    const folderJobs = jobs.filter(j => opsOf(j).some(isFolder));
+    let plans = [];
+    let policy = null;
+    if (folderJobs.length) {
+      const pr = await busy('Looking at the folders on this PC...', () => api('POST', '/api/folders/plan', { items: folderJobs.map(j => Object.assign({}, j.item, { applyState: j.to })) }));
+      if (!pr) return;
+      plans = pr.plans || [];
+      policy = pr.policy;
+      ask = true;
+    }
+    if (ask || dels.length) {
+      let body = `<p>Apply <b>${jobs.length}</b> item${jobs.length === 1 ? '' : 's'} (${nOps} operation${nOps === 1 ? '' : 's'}) to <b>${esc(state.info.machine)}</b>?</p>
+        <ul>${jobs.slice(0, 12).map(j => `<li>${nameOf(j)}</li>`).join('')}${jobs.length > 12 ? `<li>...and ${jobs.length - 12} more</li>` : ''}</ul>
+        <p class="muted">The current values are saved first, so each item can be undone on this PC.</p>`;
+      if (skipped) body += `<p class="muted">${skipped} checked item${skipped === 1 ? ' has' : 's have'} no Off state and ${skipped === 1 ? 'is' : 'are'} left out.</p>`;
+      if (hklm) body += `<p class="muted">${hklm} item${hklm === 1 ? '' : 's'} change machine-wide settings (HKLM/HKCR).</p>`;
+      if (power) body += `<p class="muted">${power} item${power === 1 ? '' : 's'} change settings in the power plan that is active now.</p>`;
+      if (dels.length) body += `<div class="banner bad">${dels.length} item${dels.length === 1 ? '' : 's'} delete whole registry keys: ${dels.map(j => esc(j.item.name)).join(', ')}. A backup .reg is exported first.</div>`;
+      if (plans.length) body += folderPlansHtml(plans, policy);
+      if (!(await confirmDialog('Apply settings', body, 'Apply'))) return;
+    }
+    const fileAction = {};
+    $$('#cfBody [data-fileact]').forEach(s => { fileAction[s.dataset.fileact] = s.value; });
+    const items = jobs.map(j => Object.assign({}, j.item, { applyState: j.to }, fileAction[j.item.id] ? { fileAction: fileAction[j.item.id] } : {}));
+    const r = await busy('Applying settings...', () => api('POST', '/api/apply', { items }));
+    if (!r) return;
+    const failed = [];
+    for (const res of r.results) {
+      if (res.status) state.status[res.id] = res.status;
+      if (!res.ok) failed.push({ item: itemById(res.id), errors: res.errors });
+    }
+    await refreshUndo();
+    showApplyBanner(r, failed, items.length);
+    if ($('#tab-folders').classList.contains('active')) {
+      // The result banner lives on the Library tab, so say it here too.
+      if (failed.length) toast(failed.map(f => `${f.item ? f.item.name : '?'}: ${f.errors.join('; ')}`).join('\n'), 'error');
+      else toast(`Done. ${r.requires === 'signout' ? 'Sign out and back in so every app uses the new location.' : ''} Details are in the log.`);
+      loadFolders(false);
+    }
+  }
+
+  // The part of the Apply dialog that asks, per folder, what to do with the files in the old location.
+  function folderPlansHtml(plans, policy) {
+    let h = '<h3 class="fphead">Folders</h3>';
+    if (policy) h += `<div class="banner warn">${esc(policy)}</div>`;
+    for (const p of plans) {
+      h += `<div class="fplan"><div><b>${esc(p.label)}</b></div>`;
+      if (p.error) { h += `<div class="banner bad">${esc(p.error)}</div></div>`; continue; }
+      h += `<div class="mono small">${esc(p.current)}<br>&rarr; ${esc(p.target)}</div>`;
+      if (p.same) { h += '<div class="muted">Already points there. Nothing to move.</div></div>'; continue; }
+      const old = p.old || {};
+      const blocked = (p.warnings || []).some(w => /inside the other/.test(w));
+      if (!old.exists) h += '<div class="muted">The old folder does not exist, so there are no files to move.</div>';
+      else if (!old.files) h += '<div class="muted">The old folder has no files.</div>';
+      else {
+        h += `<div>The old folder has <b>${old.capped ? 'more than ' : ''}${esc(old.files)} file${old.files === 1 ? '' : 's'}</b> (${esc(fmtBytes(old.bytes))}).</div>`;
+        h += `<label class="inline">Files <select data-fileact="${esc(p.id)}" ${blocked ? 'disabled' : ''}>
+          <option value="move" ${blocked ? '' : 'selected'}>Move them to the new folder</option>
+          <option value="copy">Copy them (the old folder keeps a copy)</option>
+          <option value="leave" ${blocked ? 'selected' : ''}>Leave them where they are</option></select></label>`;
+      }
+      if (p.warnings && p.warnings.length) h += `<ul class="warnlist">${p.warnings.map(w => `<li>${esc(w)}</li>`).join('')}</ul>`;
+      h += '</div>';
+    }
+    h += '<p class="muted small">Files are never overwritten: a file whose name already exists in the new folder stays in the old one. Undo puts the location back but does not move files back; to bring them back, turn the folder Off and choose Move.</p>';
+    return h;
+  }
+
+  // The On / Off switch on a Library row: apply one state of one item, asking only if it deletes keys.
+  async function turnItem(id, to) {
+    const it = itemById(id);
+    if (it) await runApply([{ item: it, to }], false, 0);
+  }
+
+  function showApplyBanner(r, failed, total) {
+    const b = $('#applyBanner');
+    const ok = total - failed.length;
+    let h = '';
+    if (failed.length) {
+      h += `<div class="banner bad"><div><b>${failed.length} of ${total} item${total === 1 ? '' : 's'} had errors.</b><ul>` +
+        failed.map(f => `<li>${esc(f.item ? f.item.name : '?')}: ${f.errors.map(esc).join('; ')}</li>`).join('') + '</ul></div></div>';
+    }
+    if (ok) {
+      let next = '';
+      if (r.requires === 'explorer') next = 'Explorer needs to restart for some changes to show. <button class="small" id="btnRestartExplorer">Restart Explorer now</button>';
+      else if (r.requires === 'signout') next = 'Sign out and back in for some changes to take effect.';
+      else if (r.requires === 'reboot') next = 'Restart the PC for some changes to take effect.';
+      h += `<div class="banner ok">Applied ${ok} item${ok === 1 ? '' : 's'}. ${next} <span class="spacer"></span><button class="link" data-log="${esc(r.log)}">view log</button><button class="link" id="closeBanner">dismiss</button></div>`;
+    }
+    b.innerHTML = h;
+    const re = $('#btnRestartExplorer');
+    if (re) re.onclick = async () => {
+      const x = await busy('Restarting Explorer...', () => api('POST', '/api/explorer/restart'));
+      if (x) toast(x.restarted ? 'Explorer restarted.' : x.message, x.restarted ? '' : 'error');
+    };
+    const cb = $('#closeBanner');
+    if (cb) cb.onclick = () => { b.innerHTML = ''; };
+    $$('[data-log]', b).forEach(x => { x.onclick = () => { showTab('logs'); openLog(x.dataset.log); }; });
+  }
+
+  async function undoSelected() {
+    const items = selectedVisible().filter(i => state.undoIds.has(i.id));
+    if (!items.length) return;
+    const body = `<p>Restore the values these items had before they were first applied on <b>${esc(state.info.machine)}</b>?</p>
+      <ul>${items.map(i => `<li>${esc(i.name)}</li>`).join('')}</ul>` +
+      (items.some(isFolderItem) ? '<p class="muted">For folders, Undo only changes where Windows points. Files that were moved stay in the new folder; to bring them back, turn the folder Off and choose Move.</p>' : '');
+    if (!(await confirmDialog('Undo settings', body, 'Undo'))) return;
+    const r = await busy('Restoring previous values...', () => api('POST', '/api/undo', { ids: items.map(i => i.id), items }));
+    if (!r) return;
+    const bad = r.results.filter(x => !x.ok);
+    for (const x of r.results) if (x.status) state.status[x.id] = x.status;
+    await refreshUndo();
+    if (bad.length) toast('Some values could not be restored:\n' + bad.map(x => x.errors.join('; ')).join('\n'), 'error');
+    else toast(`Restored ${r.results.length} item${r.results.length === 1 ? '' : 's'}.`);
+  }
+
+  async function deleteItem(id) {
+    const it = itemById(id);
+    if (!it) return;
+    const inProfiles = state.config.profiles.filter(p => p.items.includes(id)).map(p => p.name);
+    const body = `<p>Delete <b>${esc(it.name)}</b> from the library?</p>` +
+      (inProfiles.length ? `<p class="muted">It is also removed from: ${inProfiles.map(esc).join(', ')}.</p>` : '') +
+      '<p class="muted">This does not change the registry on this PC. Undo data already saved on this PC is kept.</p>';
+    if (!(await confirmDialog('Delete item', body, 'Delete', true))) return;
+    state.config.items = state.config.items.filter(i => i.id !== id);
+    for (const p of state.config.profiles) { p.items = p.items.filter(x => x !== id); p.off = p.off.filter(x => x !== id); }
+    state.selected.delete(id);
+    delete state.status[id];
+    await saveConfig();
+    renderLibrary();
+  }
+
+  // ------------------------------------------------------------------ item editor
+  let editing = null;
+
+  function openEditor(item, isNew) {
+    editing = { item: JSON.parse(JSON.stringify(item)), isNew };
+    $('#edTitle').textContent = isNew ? 'New item' : 'Edit item';
+    $('#edName').value = item.name || '';
+    $('#edCategory').value = item.category || '';
+    $('#edRequires').innerHTML = requiresOptions(item.requires || 'none');
+    $('#edNotes').value = item.notes || '';
+    $('#edError').textContent = '';
+    renderOpRows(editing.item.ops, 'edOps');
+    renderOpRows(editing.item.offOps || [], 'edOffOps');
+    $('#editor').showModal();
+    $('#edName').focus();
+  }
+
+  function dataToInput(kind, data) {
+    if (kind === 'MultiString') return (Array.isArray(data) ? data : [data]).join('\n');
+    if (data == null) return '';
+    return String(data);
+  }
+
+  function renderOpRows(ops, box) {
+    box = box || 'edOps';
+    if (!ops.length && box === 'edOffOps') { $('#' + box).innerHTML = '<p class="muted small">No Off state.</p>'; return; }
+    let h = '<div class="oprow head"><div>Action</div><div>Key path</div><div>Value name</div><div>Type</div><div>Data</div><div></div></div>';
+    ops.forEach((o, i) => {
+      const actSel = `<select data-f="action">${Object.keys(ACTIONS).map(a => `<option value="${a}" ${a === o.action ? 'selected' : ''}>${ACTIONS[a]}</option>`).join('')}</select>`;
+      if (isPower(o)) {
+        h += `<div class="oprow" data-i="${i}">${actSel}
+          <div class="powerrow">
+            <input data-f="setting" class="mono" value="${esc([o.subgroup, o.setting].filter(Boolean).join(' '))}" placeholder="group and setting GUIDs or aliases, e.g. SUB_SLEEP UNATTENDSLEEP" title="${esc(powerName(o))}">
+            <label class="inline">AC <input data-f="ac" class="mono" value="${esc(hasVal(o.ac) ? o.ac : '')}" placeholder="unchanged"></label>
+            <label class="inline">DC <input data-f="dc" class="mono" value="${esc(hasVal(o.dc) ? o.dc : '')}" placeholder="unchanged"></label>
+            <input type="hidden" data-f="label" value="${esc(o.label || '')}"><input type="hidden" data-f="units" value="${esc(o.units || '')}">
+          </div>
+          <button class="x" data-rm="${i}" title="Remove">&times;</button>
+        </div>`;
+        return;
+      }
+      const isVal = o.action === 'set' || o.action === 'deleteValue';
+      const isSet = o.action === 'set';
+      const kind = o.kind || 'String';
+      const dataField = kind === 'MultiString'
+        ? `<textarea data-f="data" rows="3" class="mono" placeholder="one string per line">${esc(dataToInput(kind, o.data))}</textarea>`
+        : `<input data-f="data" class="mono" value="${esc(dataToInput(kind, o.data))}" placeholder="${kind === 'DWord' || kind === 'QWord' ? 'decimal or 0x hex' : kind === 'Binary' || kind === 'None' ? 'hex bytes, e.g. 01,00,ff' : ''}">`;
+      h += `<div class="oprow" data-i="${i}">
+        ${actSel}
+        <input data-f="path" class="mono" value="${esc(o.path || '')}" placeholder="HKCU\\Software\\...">
+        <input data-f="name" class="mono" value="${esc(o.name || '')}" placeholder="(Default)" ${isVal ? '' : 'disabled'}>
+        <select data-f="kind" ${isSet ? '' : 'disabled'}>${KINDS.map(k => `<option ${k === kind ? 'selected' : ''}>${k}</option>`).join('')}</select>
+        ${isSet ? dataField : '<span></span>'}
+        <button class="x" data-rm="${i}" title="Remove">&times;</button>
+      </div>`;
+    });
+    $('#' + box).innerHTML = h;
+  }
+
+  // Read raw rows back from the editor (strings, not yet validated).
+  function collectRows(box) {
+    return $$('#' + (box || 'edOps') + ' .oprow[data-i]').map(row => {
+      const f = n => { const el = $(`[data-f="${n}"]`, row); return el ? el.value : ''; };
+      if (f('action') === 'power') {
+        const parts = f('setting').trim().split(/[\s\\]+/).filter(Boolean);
+        const o = { action: 'power', subgroup: parts.length > 1 ? parts[parts.length - 2] : '', setting: parts.length ? parts[parts.length - 1] : '', ac: f('ac'), dc: f('dc') };
+        if (f('label')) o.label = f('label');
+        if (f('units')) o.units = f('units');
+        return o;
+      }
+      const o = { action: f('action'), path: f('path'), name: f('name'), kind: f('kind') };
+      const d = $('[data-f="data"]', row);
+      if (d) o.data = o.kind === 'MultiString' ? d.value.split(/\r?\n/) : d.value;
+      return o;
+    });
+  }
+
+  const POWER_ID = /^(\{?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\}?|[A-Z][A-Z0-9_]*)$/i;
+  function parsePowerVal(v, side, n) {
+    const s = String(v == null ? '' : v).trim();
+    if (s === '') return null;
+    let x;
+    if (/^0x[0-9a-f]{1,8}$/i.test(s)) x = parseInt(s, 16);
+    else if (/^\d+$/.test(s)) x = Number(s);
+    if (x === undefined || x > 0xFFFFFFFF) throw new Error(`Row ${n}: the ${side} value must be a whole number (0-4294967295) or blank to leave it unchanged.`);
+    return x;
+  }
+
+  function parseOp(raw, n) {
+    if (raw.action === 'power') {
+      const sub = String(raw.subgroup || '').trim().replace(/[{}]/g, '').toLowerCase();
+      const set = String(raw.setting || '').trim().replace(/[{}]/g, '').toLowerCase();
+      if (!set || !POWER_ID.test(set) || (sub && !POWER_ID.test(sub))) throw new Error(`Row ${n}: enter the power setting as a GUID or alias, optionally after its group (e.g. SUB_SLEEP UNATTENDSLEEP).`);
+      const op = { action: 'power', subgroup: /^[0-9a-f-]{36}$/.test(sub) ? sub : sub.toUpperCase(), setting: /^[0-9a-f-]{36}$/.test(set) ? set : set.toUpperCase() };
+      if (raw.label) op.label = raw.label;
+      if (raw.units) op.units = raw.units;
+      op.ac = parsePowerVal(raw.ac, 'AC', n);
+      op.dc = parsePowerVal(raw.dc, 'DC', n);
+      if (op.ac === null && op.dc === null) throw new Error(`Row ${n}: give an AC (plugged in) or DC (on battery) value.`);
+      return op;
+    }
+    const path = RegParse.normalizePath(raw.path);
+    if (!path) throw new Error(`Row ${n}: the key path must start with HKLM, HKCU, HKCR, HKU or HKCC.`);
+    if (path.indexOf('\\') < 0) throw new Error(`Row ${n}: the key path needs at least one sub key.`);
+    const op = { action: raw.action, path };
+    if (raw.action === 'deleteKey' && path.split('\\').length < 3) throw new Error(`Row ${n}: refusing to delete a top-level key.`);
+    if (raw.action === 'set' || raw.action === 'deleteValue') op.name = raw.name || '';
+    if (raw.action !== 'set') return op;
+    op.kind = raw.kind;
+    let d = raw.data;
+    switch (raw.kind) {
+      case 'DWord': {
+        const s = String(d).trim();
+        let v;
+        if (/^0x[0-9a-f]{1,8}$/i.test(s)) v = parseInt(s, 16);
+        else if (/^\d+$/.test(s)) v = Number(s);
+        else if (/^-\d+$/.test(s) && Number(s) >= -2147483648) v = Number(s) >>> 0;
+        if (v === undefined || v > 0xFFFFFFFF) throw new Error(`Row ${n}: DWORD data must be 0-4294967295 or 0x00000000-0xFFFFFFFF.`);
+        op.data = v; break;
+      }
+      case 'QWord': {
+        const s = String(d).trim();
+        let v;
+        try { v = /^0x[0-9a-f]{1,16}$/i.test(s) ? BigInt(s) : (/^\d+$/.test(s) ? BigInt(s) : undefined); } catch (e) { v = undefined; }
+        if (v === undefined || v > 0xFFFFFFFFFFFFFFFFn) throw new Error(`Row ${n}: QWORD data must be a whole number or 0x hex.`);
+        op.data = v.toString(); break;
+      }
+      case 'Binary':
+      case 'None': {
+        const s = String(d).replace(/[\s,]/g, '');
+        if (s.length % 2 || !/^[0-9a-f]*$/i.test(s)) throw new Error(`Row ${n}: binary data must be hex bytes, e.g. 01,00,ff.`);
+        op.data = (s.match(/../g) || []).join(',').toLowerCase(); break;
+      }
+      case 'MultiString': {
+        const arr = Array.isArray(d) ? d.slice() : [String(d)];
+        while (arr.length && arr[arr.length - 1] === '') arr.pop();
+        op.data = arr; break;
+      }
+      default:
+        op.data = String(d == null ? '' : d);
+    }
+    return op;
+  }
+
+  async function saveEditor() {
+    const err = $('#edError');
+    err.textContent = '';
+    const name = $('#edName').value.trim();
+    if (!name) { err.textContent = 'Give the item a name.'; return; }
+    let ops;
+    try {
+      ops = collectRows('edOps').map((r, i) => parseOp(r, i + 1));
+    } catch (e) { err.textContent = 'On: ' + e.message; return; }
+    if (!ops.length) { err.textContent = 'Add at least one On operation.'; return; }
+    let offOps;
+    try {
+      offOps = collectRows('edOffOps').map((r, i) => parseOp(r, i + 1));
+    } catch (e) { err.textContent = 'Off: ' + e.message; return; }
+    const it = editing.item;
+    it.name = name;
+    it.category = $('#edCategory').value.trim() || 'Uncategorized';
+    it.requires = $('#edRequires').value;
+    it.notes = $('#edNotes').value;
+    it.ops = ops;
+    if (offOps.length) it.offOps = offOps; else delete it.offOps;
+    it.type = itemTypeOf(ops.concat(offOps));
+    if (editing.isNew) {
+      state.config.items.push(orderItem(it));
+      addToChosenProfile([it.id]);
+    } else {
+      const idx = state.config.items.findIndex(i => i.id === it.id);
+      if (idx >= 0) state.config.items[idx] = orderItem(it);
+    }
+    delete state.status[it.id];
+    $('#editor').close();
+    await saveConfig();
+    renderLibrary();
+    toast(editing.isNew ? 'Item added to the library.' : 'Item saved.');
+  }
+
+  function orderItem(it) {
+    const o = { id: it.id, type: it.type || 'registry', name: it.name, category: it.category, requires: it.requires || 'none', notes: it.notes || '', ops: it.ops };
+    if (it.offOps && it.offOps.length) o.offOps = it.offOps;
+    return o;
+  }
+
+  // ------------------------------------------------------------------ add: shared
+  function renderAddProfileSelect() {
+    const s = $('#addProfile');
+    const cur = s.value;
+    s.innerHTML = '<option value="">(none)</option>' + state.config.profiles.map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('');
+    s.value = profileById(cur) ? cur : '';
+  }
+
+  function addToChosenProfile(ids) {
+    const p = profileById($('#addProfile').value);
+    if (!p) return;
+    for (const id of ids) if (!p.items.includes(id)) p.items.push(id);
+  }
+
+  async function addCandidates(cands) {
+    const ids = [];
+    for (const c of cands) {
+      const it = orderItem({
+        id: newItemId(), type: itemTypeOf(c.ops), name: (c.name || '').trim() || 'Untitled',
+        category: (c.category || '').trim() || 'Imported', requires: c.requires || 'none', notes: c.notes || '', ops: c.ops
+      });
+      state.config.items.push(it);
+      ids.push(it.id);
+    }
+    addToChosenProfile(ids);
+    await saveConfig();
+    renderLibrary();
+    toast(`Added ${ids.length} item${ids.length === 1 ? '' : 's'} to the library.`);
+    return ids;
+  }
+
+  function candFormHtml(prefix, name, requires, count) {
+    return `<div class="row">
+      <label class="grow">Item name<input id="${prefix}Name" value="${esc(name)}"></label>
+      <label>Category<input id="${prefix}Cat" list="categoryList" placeholder="Imported"></label>
+      <label>After applying, needs<select id="${prefix}Req">${requiresOptions(requires)}</select></label>
+      <label>&nbsp;<button id="${prefix}Add" class="primary" ${count ? '' : 'disabled'}>Add ${count} selected as one item</button></label>
+    </div>`;
+  }
+
+  // ------------------------------------------------------------------ add: import
+  async function loadImportFiles(files) {
+    state.importFiles = [];
+    for (const f of files) {
+      const buf = await f.arrayBuffer();
+      state.importFiles.push({ name: f.name, text: RegParse.decode(buf) });
+    }
+    $('#impFileInfo').textContent = state.importFiles.length ? `${state.importFiles.length} file${state.importFiles.length === 1 ? '' : 's'} loaded` : '';
+    if (state.importFiles.length) parseImport();
+  }
+
+  function parseImport() {
+    const sources = state.importFiles.slice();
+    const pasted = $('#impText').value.trim();
+    if (pasted) sources.push({ name: 'Pasted text', text: pasted });
+    if (!sources.length) { toast('Choose .reg files or paste .reg text first.'); return; }
+    const mode = $('#impGroup').value;
+    const cat = $('#impCategory').value.trim();
+    const existing = new Set(state.config.items.map(itemSig));
+    state.importCands = [];
+    state.importWarnings = [];
+    for (const s of sources) {
+      const parsed = RegParse.parse(s.text);
+      for (const w of parsed.warnings) state.importWarnings.push(`${s.name}${w.line ? ' line ' + w.line : ''}: ${w.message}`);
+      const base = s.name.replace(/\.reg$/i, '');
+      for (const g of RegParse.group(parsed, mode, { baseName: base, category: cat })) {
+        const dup = existing.has(itemSig(g));
+        state.importCands.push(Object.assign(g, { source: s.name, include: !dup, dup, open: false }));
+      }
+    }
+    renderImport();
+  }
+
+  function renderImport() {
+    const c = state.importCands;
+    let h = '';
+    if (state.importWarnings.length) {
+      h += `<div class="banner warn"><div><b>${state.importWarnings.length} line${state.importWarnings.length === 1 ? '' : 's'} could not be used</b> (they are skipped):<div class="warnlist">${state.importWarnings.map(w => esc(w)).join('<br>')}</div></div></div>`;
+    }
+    if (!c.length) { $('#impPreview').innerHTML = h + '<div class="empty">No registry operations found.</div>'; return; }
+    const n = c.filter(x => x.include).length;
+    h += `<div class="card"><div class="row" style="margin-top:0"><b>${c.length} item${c.length === 1 ? '' : 's'} found</b><span class="spacer"></span>
+      <button class="link" id="impAll">select all</button><button class="link" id="impNone">select none</button>
+      <button id="impAdd" class="primary" ${n ? '' : 'disabled'}>Add ${n} selected to library</button></div>
+      <table class="cands"><thead><tr><th></th><th>Name</th><th>Category</th><th>Needs</th><th>Operations</th><th>Source</th></tr></thead><tbody>`;
+    c.forEach((x, i) => {
+      h += `<tr class="${x.dup ? 'dup' : ''}">
+        <td><input type="checkbox" data-ci="${i}" data-cf="include" ${x.include ? 'checked' : ''}></td>
+        <td><input type="text" data-ci="${i}" data-cf="name" value="${esc(x.name)}"></td>
+        <td><input type="text" data-ci="${i}" data-cf="category" value="${esc(x.category)}" list="categoryList"></td>
+        <td><select data-ci="${i}" data-cf="requires">${requiresOptions(x.requires)}</select></td>
+        <td><button class="link" data-copen="${i}">${x.open ? '&#9662;' : '&#9656;'} ${x.ops.length} op${x.ops.length === 1 ? '' : 's'}</button> ${riskTags(x.ops)} ${x.dup ? '<span class="tag">already in library</span>' : ''}</td>
+        <td class="muted">${esc(x.source)}</td></tr>`;
+      if (x.open) h += `<tr><td></td><td colspan="5">${opsTableHtml(x.ops)}</td></tr>`;
+    });
+    h += '</tbody></table></div>';
+    $('#impPreview').innerHTML = h;
+  }
+
+  // ------------------------------------------------------------------ add: read from PC
+  async function readKey(path) {
+    if (!path.trim()) return;
+    const norm = RegParse.normalizePath(path);
+    if (!norm) { toast('The path must start with HKLM, HKCU, HKCR, HKU or HKCC.', 'error'); return; }
+    const r = await busy('Reading registry...', () => api('POST', '/api/reg/read', { path: norm }));
+    if (!r) return;
+    state.readData = r;
+    state.readSel = new Set();
+    $('#readPath').value = r.path;
+    renderRead();
+  }
+
+  function renderRead() {
+    const r = state.readData;
+    const parts = r.path.split('\\');
+    let h = '<div class="crumbs">' + parts.map((p, i) => `<button class="link" data-crumb="${esc(parts.slice(0, i + 1).join('\\'))}">${esc(p)}</button>`).join('\\') + '</div>';
+    if (!r.exists) { $('#readResult').innerHTML = h + '<div class="empty">This key does not exist on this PC.</div>'; return; }
+    const subs = r.subkeys || [];
+    if (subs.length) {
+      h += `<div class="muted">${subs.length} sub key${subs.length === 1 ? '' : 's'}${subs.length > 400 ? ' (first 400 shown)' : ''}</div><div class="subkeys">` +
+        subs.slice(0, 400).map(s => `<button data-sub="${esc(s)}">${esc(s)}</button>`).join('') + '</div>';
+    }
+    const vals = r.values || [];
+    if (!vals.length) {
+      h += '<div class="empty">No values in this key.</div>';
+    } else {
+      h += `<div class="card"><table class="cands"><thead><tr><th><input type="checkbox" id="readAll"></th><th>Name</th><th>Data</th></tr></thead><tbody>` +
+        vals.map((v, i) => `<tr><td><input type="checkbox" data-rv="${i}" ${state.readSel.has(i) ? 'checked' : ''} ${v.kind === 'Error' || v.kind === 'Unknown' ? 'disabled' : ''}></td><td class="mono">${esc(opName(v.name))}</td><td>${fmtData(v.kind, v.data)}</td></tr>`).join('') +
+        '</tbody></table>' + candFormHtml('rd', parts[parts.length - 1], RegParse.guessRequires([{ path: r.path }]), state.readSel.size) + '</div>';
+    }
+    $('#readResult').innerHTML = h;
+  }
+
+  // ------------------------------------------------------------------ add: watch
+  function renderWatchScope() {
+    $('#watchRoots').value = state.config.settings.snapshotRoots.join('\n');
+    $('#watchExcludes').value = state.config.settings.snapshotExcludes.join('\n');
+  }
+  const linesOf = id => $(id).value.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+
+  async function takeSnapshot() {
+    const roots = linesOf('#watchRoots');
+    if (!roots.length) { toast('Add at least one key to watch.', 'error'); return; }
+    const bad = roots.concat(linesOf('#watchExcludes')).filter(p => !RegParse.normalizePath(p));
+    if (bad.length) { toast('Not a registry path: ' + bad[0], 'error'); return; }
+    const r = await busy('Taking the before snapshot... (large hives can take a little while)', () =>
+      api('POST', '/api/snapshot/take', { roots, excludes: linesOf('#watchExcludes') }));
+    if (!r) return;
+    state.diff = null;
+    $('#watchResult').innerHTML = '';
+    $('#btnDiff').disabled = false;
+    $('#btnSnap').textContent = 'Retake before snapshot';
+    $('#watchStatus').textContent = `Before snapshot: ${r.keys.toLocaleString()} keys, ${r.values.toLocaleString()} values in ${r.seconds}s${r.errors ? ` (${r.errors} unreadable)` : ''}. Now change the setting in Windows, then click Compare.`;
+  }
+
+  async function compareSnapshot() {
+    const r = await busy('Comparing with the before snapshot...', () => api('POST', '/api/snapshot/diff', {}));
+    if (!r) return;
+    state.diff = (r.changes || []).map(c => Object.assign(c, { include: true }));
+    $('#watchStatus').textContent = `Compared ${r.keys.toLocaleString()} keys in ${r.seconds}s. You can compare again after more changes; the before snapshot is kept.`;
+    renderDiff();
+  }
+
+  function changeToOp(c) {
+    switch (c.type) {
+      case 'added':
+      case 'changed':
+        if (!c.current || !KINDS.includes(c.current.kind)) return null;
+        return { action: 'set', path: c.path, name: c.name, kind: c.current.kind, data: c.current.data };
+      case 'removed': return { action: 'deleteValue', path: c.path, name: c.name };
+      case 'keyRemoved': return { action: 'deleteKey', path: c.path };
+      case 'keyAdded': return { action: 'createKey', path: c.path };
+      default: return null;
+    }
+  }
+
+  function renderDiff() {
+    const d = state.diff;
+    if (!d.length) { $('#watchResult').innerHTML = '<div class="empty">No registry changes found in the watched keys.</div>'; return; }
+    const label = { added: 'Added', changed: 'Changed', removed: 'Removed', keyAdded: 'Key added', keyRemoved: 'Key removed' };
+    const n = d.filter(c => c.include && changeToOp(c)).length;
+    let h = `<div class="card"><div class="row" style="margin-top:0"><b>${d.length} change${d.length === 1 ? '' : 's'}</b><span class="muted">Untick anything that is just noise (timestamps, counters, window positions).</span><span class="spacer"></span><button class="link" id="dAll">select all</button><button class="link" id="dNone">select none</button></div>
+      <table class="cands"><thead><tr><th></th><th>Change</th><th>Key</th><th>Value</th><th>Before</th><th>After</th></tr></thead><tbody>`;
+    d.forEach((c, i) => {
+      const usable = !!changeToOp(c);
+      h += `<tr><td><input type="checkbox" data-di="${i}" ${c.include && usable ? 'checked' : ''} ${usable ? '' : 'disabled title="This value type cannot be captured"'}></td>
+        <td><span class="act ${c.type === 'removed' || c.type === 'keyRemoved' ? 'deleteKey' : ''}">${esc(label[c.type] || c.type)}</span></td>
+        <td class="path mono">${esc(c.path)}</td>
+        <td class="mono">${c.type === 'keyAdded' || c.type === 'keyRemoved' ? '' : esc(opName(c.name))}</td>
+        <td>${c.oldKind ? fmtData(c.oldKind, c.oldData) : ''}</td>
+        <td>${c.current ? fmtData(c.current.kind, c.current.data) : (c.kind ? fmtData(c.kind, c.data) : '')}</td></tr>`;
+    });
+    h += '</tbody></table>' + candFormHtml('wd', 'Captured setting', RegParse.guessRequires(d.map(c => ({ path: c.path }))), n) + '</div>';
+    $('#watchResult').innerHTML = h;
+  }
+
+  // ------------------------------------------------------------------ add: power setting
+  async function lookupPower() {
+    const q = $('#pwQuery').value.trim();
+    if (!q) { toast('Enter a power setting GUID, alias or powercfg command.'); return; }
+    const r = await busy('Looking up the power setting...', () => api('POST', '/api/power/lookup', { query: q }));
+    if (!r) return;
+    state.power = r;
+    renderPower();
+  }
+
+  function powerInput(id, r, val) {
+    if (r.choices && r.choices.length) {
+      return `<select id="${id}"><option value="">(leave unchanged)</option>${r.choices.map(c => `<option value="${c.index}" ${String(c.index) === String(val) ? 'selected' : ''}>${c.index} - ${esc(c.name)}</option>`).join('')}</select>`;
+    }
+    return `<input id="${id}" class="mono" value="${esc(hasVal(val) ? val : '')}" placeholder="leave unchanged">`;
+  }
+
+  function renderPower() {
+    const r = state.power;
+    const desired = hasVal(r.value) ? Number(r.value) : null;
+    const now = v => (r.choices && r.choices.length ? esc((r.choices.find(c => c.index === v) || { name: v }).name) + ` <span class="muted">(${v})</span>` : fmtPowerVal(v, r.units));
+    const range = r.choices && r.choices.length ? `${r.choices.length} choices` : (r.max != null ? `${r.min} to ${r.max} ${esc((r.units || '').toLowerCase())}` : '');
+    const ids = [r.subgroupAlias || r.subgroup, r.settingAlias || r.setting].join(' ');
+    let h = `<div class="card">
+      <h3 style="margin-top:0">${esc(r.settingName || r.setting)} <span class="muted">in ${esc(r.subgroupName || r.subgroup)}</span></h3>
+      ${r.description ? `<p class="muted">${esc(r.description)}</p>` : ''}
+      <table class="ops"><tbody>
+        <tr><td class="muted">IDs</td><td class="mono">${esc(r.subgroup)} \\ ${esc(r.setting)}${r.settingAlias ? ` <span class="tag">${esc(r.subgroupAlias || '')} ${esc(r.settingAlias)}</span>` : ''}</td></tr>
+        <tr><td class="muted">Allowed</td><td>${range || '<span class="muted">not stated</span>'}</td></tr>
+        <tr><td class="muted">Now, in ${esc(r.schemeName)}</td><td><span class="kind">AC</span> ${now(r.ac)} &nbsp; <span class="kind">DC</span> ${now(r.dc)}</td></tr>
+        <tr><td class="muted">Power Options</td><td>${r.hidden ? 'Hidden (Attributes = ' + esc(r.attributes) + ')' : 'Shown'}</td></tr>
+      </tbody></table>
+      <div class="row">
+        <label>Plugged in (AC)${powerInput('pwAc', r, desired != null ? desired : r.ac)}</label>
+        <label>On battery (DC)${powerInput('pwDc', r, desired != null ? desired : r.dc)}</label>
+        ${r.hidden ? `<label class="inline"><input type="checkbox" id="pwShow" checked> Also show this setting in Power Options (sets Attributes to 2)</label>` : ''}
+      </div>
+      <div class="row">
+        <label class="grow">Item name<input id="pwName" value="${esc(r.settingName || 'Power setting')}"></label>
+        <label>Category<input id="pwCat" list="categoryList" value="Power"></label>
+        <label>After applying, needs<select id="pwReq">${requiresOptions('none')}</select></label>
+        <label>&nbsp;<button id="pwAdd" class="primary">Add to library</button></label>
+      </div>
+      <p class="muted">Applies to whichever power plan is active when you apply it, and takes effect straight away. Same as <code>powercfg /setacvalueindex SCHEME_CURRENT ${esc(ids)} &lt;value&gt;</code>.</p>
+    </div>`;
+    $('#pwResult').innerHTML = h;
+  }
+
+  async function addPowerItem() {
+    const r = state.power;
+    const val = id => { const v = $(id).value.trim(); return v; };
+    let op;
+    try {
+      op = parseOp({ action: 'power', subgroup: r.subgroup, setting: r.setting, label: r.label, units: r.units, ac: val('#pwAc'), dc: val('#pwDc') }, 1);
+    } catch (e) { toast(e.message.replace(/^Row 1: /, ''), 'error'); return; }
+    for (const side of ['ac', 'dc']) {
+      if (op[side] === null) continue;
+      if (r.max != null && !(r.choices && r.choices.length) && (op[side] < r.min || op[side] > r.max)) { toast(`${side.toUpperCase()} value must be between ${r.min} and ${r.max}.`, 'error'); return; }
+      if (r.choices && r.choices.length && op[side] >= r.choices.length) { toast(`${side.toUpperCase()} value must be one of the listed choices.`, 'error'); return; }
+    }
+    const ops = [];
+    const show = $('#pwShow');
+    if (show && show.checked) ops.push({ action: 'set', path: r.registryPath, name: 'Attributes', kind: 'DWord', data: ((Number(r.attributes) & ~1) | 2) >>> 0 });
+    ops.push(op);
+    const notes = [r.description, `Applies to the active power plan. powercfg: ${[r.subgroupAlias || r.subgroup, r.settingAlias || r.setting].join(' ')}` + (r.units ? ` (${r.units.toLowerCase()})` : '')].filter(Boolean).join('\n');
+    await addCandidates([{ name: $('#pwName').value, category: $('#pwCat').value, requires: $('#pwReq').value, notes, ops }]);
+  }
+
+  // ------------------------------------------------------------------ profiles
+  function renderProfiles() {
+    const ps = state.config.profiles;
+    if (state.editProfileId && !profileById(state.editProfileId)) state.editProfileId = '';
+    if (!state.editProfileId && ps.length) state.editProfileId = ps[0].id;
+    $('#profList').innerHTML = ps.length
+      ? ps.map(p => `<button class="navitem ${p.id === state.editProfileId ? 'active' : ''}" data-prof="${esc(p.id)}">${esc(p.name)}<small>${p.items.length} item${p.items.length === 1 ? '' : 's'}</small></button>`).join('')
+      : '<p class="muted">No profiles yet. A profile is a named subset of your library, such as Work laptop, Home desktop or VM.</p>';
+    const p = profileById(state.editProfileId);
+    if (!p) { $('#profDetail').innerHTML = ''; return; }
+    const groups = new Map();
+    for (const it of state.config.items) {
+      const c = it.category || 'Uncategorized';
+      if (!groups.has(c)) groups.set(c, []);
+      groups.get(c).push(it);
+    }
+    const inP = new Set(p.items);
+    let h = `<div class="card">
+      <div class="grid2"><label>Profile name<input id="pfName" value="${esc(p.name)}"></label>
+      <label>Description<input id="pfDesc" value="${esc(p.description || '')}"></label></div>
+      <div class="row"><span class="muted">${p.items.length} of ${state.config.items.length} library items included</span><span class="spacer"></span>
+      <button class="small" id="pfUse">Show in Library</button><button class="small" id="pfExport">Export .reg</button><button class="small" id="pfDup">Duplicate</button><button class="small ghost danger" id="pfDel">Delete profile</button></div></div>
+      <div class="card profitems">`;
+    for (const c of Array.from(groups.keys()).sort((a, b) => a.localeCompare(b))) {
+      const g = groups.get(c).sort((a, b) => a.name.localeCompare(b.name));
+      const all = g.every(i => inP.has(i.id));
+      h += `<div class="cat"><h4><input type="checkbox" data-pcat="${esc(c)}" ${all ? 'checked' : ''}>${esc(c)}</h4>` +
+        g.map(i => `<div class="pitem"><label class="inline"><input type="checkbox" data-pitem="${esc(i.id)}" ${inP.has(i.id) ? 'checked' : ''}>${esc(i.name)}</label>` +
+          (hasOff(i) && inP.has(i.id) ? `<select class="small" data-pstate="${esc(i.id)}" title="Which state this profile applies"><option value="on">On</option><option value="off" ${p.off.includes(i.id) ? 'selected' : ''}>Off</option></select>` : '') + '</div>').join('') + '</div>';
+    }
+    if (!state.config.items.length) h += '<p class="muted">Add items to the library first.</p>';
+    h += '</div>';
+    $('#profDetail').innerHTML = h;
+  }
+
+  async function newProfile(copyFrom) {
+    const p = { id: newProfileId(), name: copyFrom ? copyFrom.name + ' (copy)' : 'New profile', description: copyFrom ? copyFrom.description || '' : '', items: copyFrom ? copyFrom.items.slice() : [], off: copyFrom ? copyFrom.off.slice() : [] };
+    state.config.profiles.push(p);
+    state.editProfileId = p.id;
+    await saveConfig();
+    renderProfiles();
+    $('#pfName').select();
+  }
+
+  // ------------------------------------------------------------------ folders
+  // Each user folder is a library item (type 'folder'): On = redirect it to its target, Off = back to the
+  // Windows default. The target is usually "%ROOT%\<name>"; %ROOT% is settings.folderRoot.
+  const folderItemFor = key => state.config.items.find(i => i.type === 'folder' && i.ops.some(o => isFolder(o) && o.folder === key));
+  const folderOp = it => it.ops.find(isFolder);
+
+  function newFolderItem(key) {
+    const label = folderLabel(key);
+    return {
+      id: 'fld-' + key.toLowerCase(), type: 'folder', name: `Redirect the ${label} folder`, category: 'Folders', requires: 'signout',
+      notes: `On moves ${label} to the folder set on the Folders tab. Off puts it back in the user profile (%USERPROFILE%\\${label}), the Windows default.`,
+      ops: [{ action: 'folder', folder: key, path: `%ROOT%\\${label}` }],
+      offOps: [{ action: 'folder', folder: key, path: `%USERPROFILE%\\${label}` }]
+    };
+  }
+
+  // Split a target template into what the row shows: under the root (name only) or a full path, and per PC.
+  function splitTarget(path) {
+    let p = String(path || '');
+    const perPc = p.endsWith(PER_PC);
+    if (perPc) p = p.slice(0, -PER_PC.length);
+    const under = /^%ROOT%\\/i.test(p);
+    return { under, perPc, text: under ? p.replace(/^%ROOT%\\/i, '') : p };
+  }
+  function joinTarget(under, text, perPc) {
+    let p = String(text || '').trim().replace(/[\\/]+$/, '');
+    if (under) p = '%ROOT%\\' + p.replace(/^[\\/]+/, '');
+    return p + (perPc ? PER_PC : '');
+  }
+
+  async function loadFolders(recheck) {
+    try { state.folders = await api('GET', '/api/folders'); } catch (e) { toast(e.message, 'error'); return; }
+    const items = FOLDERS.map(f => folderItemFor(f[0])).filter(Boolean);
+    if (recheck && items.length) { try { await checkStatus(items, true); } catch (e) { toast(e.message, 'error'); } }
+    renderFolders();
+  }
+
+  function renderFolders() {
+    const f = state.folders;
+    const box = $('#folderView');
+    if (!f) { box.innerHTML = '<div class="empty">Reading this PC\'s folders...</div>'; return; }
+    const cur = {};
+    for (const x of f.folders || []) cur[x.folder] = x;
+    const root = state.config.settings.folderRoot || '';
+    let h = `<div class="card">
+      <div class="row"><label class="inline grow">Folder root <input id="fdRoot" class="mono grow" spellcheck="false" value="${esc(root)}" placeholder="%OneDrive%\\Data"></label>
+      <button id="fdRootSave" class="primary">Save root</button></div>
+      <div class="muted small">${f.rootError ? `<span class="bad-text">${esc(f.rootError)}</span>` : f.rootFull ? `On this PC: <code>${esc(f.rootFull)}</code>` : 'No root set yet.'}
+        &nbsp; Profile: <code>${esc(f.profile)}</code>${f.oneDrive ? ` &nbsp; OneDrive: <code>${esc(f.oneDrive)}</code>` : ''}</div>
+      <p class="hint">The root and the targets can use <code>%OneDrive%</code>, <code>%USERPROFILE%</code>, <code>%USERNAME%</code> and <code>%MACHINE%</code> (this PC's name). They are worked out on each PC, so the same library works on all your machines. Tick <b>Per PC</b> to give a folder a separate copy on each PC (for example <i>Desktop - ${esc(state.info.machine)}</i>).</p>
+    </div>`;
+    if (f.policy) h += `<div class="banner warn" style="margin:0 0 12px">${esc(f.policy)}</div>`;
+    h += `<table class="items folders"><colgroup><col class="c-fname"><col class="c-now"><col><col class="c-st"><col class="c-fact"></colgroup>
+      <thead><tr><th>Folder</th><th>Now on this PC</th><th>Redirect to</th><th>Status</th><th></th></tr></thead><tbody>`;
+    for (const [key, label] of FOLDERS) {
+      const it = folderItemFor(key);
+      const now = cur[key] ? cur[key].current : '';
+      if (!it) {
+        h += `<tr class="item"><td class="name">${esc(label)}</td><td class="mono small">${esc(now)}</td>
+          <td class="muted">Not in the library</td><td></td><td class="actions"><button class="small" data-fadd="${esc(key)}">Set up</button></td></tr>`;
+        continue;
+      }
+      const st = state.status[it.id];
+      const op = folderOp(it);
+      const t = splitTarget(op.path);
+      const s0 = st && st.ops && st.ops[0];
+      const resolved = s0 && s0.current ? (s0.status === 'error' ? `<div class="bad-text small">${esc(s0.message)}</div>` : `<div class="muted small mono">&rarr; ${esc(s0.current.target)}</div>`) : '';
+      h += `<tr class="item" data-id="${esc(it.id)}"><td class="name">${esc(label)}</td>
+        <td class="mono small">${esc(now)}</td>
+        <td><div class="ftarget">
+          <select class="small" data-fmode="${esc(it.id)}"><option value="root" ${t.under ? 'selected' : ''}>Root \\</option><option value="full" ${t.under ? '' : 'selected'}>Full path</option></select>
+          <input class="mono grow" data-fpath="${esc(it.id)}" spellcheck="false" value="${esc(t.text)}">
+          <label class="inline small" title="Append &quot;${esc(PER_PC)}&quot; so each PC gets its own folder"><input type="checkbox" data-fperpc="${esc(it.id)}" ${t.perPc ? 'checked' : ''}>Per PC</label>
+        </div>${resolved}</td>
+        <td>${statusPill(st)}</td>
+        <td class="actions">${toggleHtml(it, st)}</td></tr>`;
+    }
+    h += '</tbody></table>';
+    h += '<p class="muted small">On redirects the folder; Off puts it back in the user profile. Applying asks what to do with the files already in the old folder. Signing out and back in makes every app pick up the change. These folders are also in the Library (category Folders), so profiles can include them.</p>';
+    box.innerHTML = h;
+  }
+
+  async function saveFolderTarget(id) {
+    const it = itemById(id);
+    if (!it) return;
+    const mode = $(`[data-fmode="${id}"]`).value;
+    const text = $(`[data-fpath="${id}"]`).value;
+    const perPc = $(`[data-fperpc="${id}"]`).checked;
+    if (!text.trim()) { toast('Enter a folder name or path.', 'error'); return; }
+    folderOp(it).path = joinTarget(mode === 'root', text, perPc);
+    delete state.status[it.id];
+    await saveConfig();
+    try { await checkStatus([it], true); } catch (e) { toast(e.message, 'error'); }
+    renderFolders();
+  }
+
+  // ------------------------------------------------------------------ logs
+  async function loadLogs() {
+    let r;
+    try { r = await api('GET', '/api/logs'); } catch (e) { toast(e.message, 'error'); return; }
+    const logs = r.logs || [];
+    $('#logList').innerHTML = logs.length
+      ? logs.map(l => `<button class="navitem" data-logname="${esc(l.name)}">${esc(l.name.replace(/\.log$/, ''))}<small>${new Date(l.time).toLocaleString()}</small></button>`).join('')
+      : '<p class="muted">No apply or undo runs on this PC yet.</p>';
+    if (logs.length && !$('#logView').textContent) openLog(logs[0].name);
+  }
+
+  async function openLog(name) {
+    $$('#logList .navitem').forEach(b => b.classList.toggle('active', b.dataset.logname === name));
+    try { $('#logView').textContent = await api('GET', '/api/log?name=' + encodeURIComponent(name)); }
+    catch (e) { $('#logView').textContent = e.message; }
+  }
+
+  // Restart the configurator server (same port and token), wait until it answers, then reload this page.
+  async function restartApp() {
+    if (!(await confirmDialog('Restart app', '<p>Restart Workstation Configurator? The server restarts with the same admin rights and this window reloads. Your library is already saved.</p>', 'Restart'))) return;
+    $('#busyText').textContent = 'Restarting the configurator...';
+    $('#busy').hidden = false;
+    try { await fetch('/api/restart', { method: 'POST', headers: { 'X-Token': token } }); } catch (e) { /* the old server may close the connection first */ }
+    await new Promise(r => setTimeout(r, 1000));
+    const deadline = Date.now() + 45000;
+    while (Date.now() < deadline) {
+      try {
+        const res = await fetch('/api/ping', { headers: { 'X-Token': token } });
+        if (res.ok) { location.reload(); return; }
+      } catch (e) { /* not up yet */ }
+      await new Promise(r => setTimeout(r, 500));
+    }
+    $('#busy').hidden = true;
+    setServerDown();
+    toast('The configurator did not come back. Start it again with Start.cmd.', 'error');
+  }
+
+  // ------------------------------------------------------------------ events
+  function bind() {
+    $$('.tabs button').forEach(b => b.addEventListener('click', () => showTab(b.dataset.tab)));
+    $$('.subtabs button').forEach(b => b.addEventListener('click', () => showSub(b.dataset.sub)));
+
+    $('#btnRestartApp').addEventListener('click', restartApp);
+    $('#btnQuit').addEventListener('click', async () => {
+      if (!(await confirmDialog('Quit', '<p>Stop the Workstation Configurator server? Your library is already saved.</p>', 'Quit'))) return;
+      try { await api('POST', '/api/shutdown'); } catch (e) { /* already gone */ }
+      document.body.innerHTML = '<div class="stopped">Workstation Configurator has stopped. You can close this window.</div>';
+    });
+
+    // library toolbar
+    $('#libProfile').addEventListener('change', e => { state.profileId = e.target.value; renderLibrary(); });
+    $('#libCategory').addEventListener('change', e => { state.category = e.target.value; renderLibrary(); });
+    $('#libSearch').addEventListener('input', e => { state.search = e.target.value; renderLibrary(); });
+    $('#btnCheck').addEventListener('click', () => {
+      const sel = selectedVisible();
+      busy('Checking this PC...', () => checkStatus(sel.length ? sel : visibleItems()));
+    });
+    $('#btnApply').addEventListener('click', () => applySelected('wanted'));
+    $('#btnTurnOff').addEventListener('click', () => applySelected('off'));
+    $('#btnUndo').addEventListener('click', undoSelected);
+    $('#btnSaveProfile').addEventListener('click', saveSelectionAsProfile);
+    $('#btnExportProfile').addEventListener('click', () => { const p = profileById(state.profileId); if (p) exportProfile(p); });
+    $('#btnRestartExplorer').addEventListener('click', restartExplorer);
+    $('#selAll').addEventListener('click', () => { visibleItems().forEach(i => state.selected.add(i.id)); renderLibrary(); });
+    $('#selNone').addEventListener('click', () => { state.selected.clear(); renderLibrary(); });
+    $('#selNeeds').addEventListener('click', async () => {
+      const vis = visibleItems();
+      const unchecked = vis.filter(i => !state.status[i.id]);
+      if (unchecked.length) await busy('Checking this PC...', () => checkStatus(unchecked, true));
+      state.selected.clear();
+      vis.filter(i => {
+        const st = state.status[i.id];
+        return st && !['error', 'unsupported', 'empty'].includes(st.status) && isInWantedState(i) === false;
+      }).forEach(i => state.selected.add(i.id));
+      renderLibrary();
+    });
+    $('#expandAll').addEventListener('click', () => { visibleItems().forEach(i => state.expanded.add(i.id)); renderLibrary(); });
+    $('#collapseAll').addEventListener('click', () => { state.expanded.clear(); renderLibrary(); });
+
+    $('#libList').addEventListener('click', e => {
+      const b = e.target.closest('button');
+      if (!b) return;
+      if (b.dataset.toggle) {
+        const id = b.dataset.toggle;
+        if (state.expanded.has(id)) state.expanded.delete(id); else state.expanded.add(id);
+        renderLibrary();
+      } else if (b.dataset.edit) {
+        const it = itemById(b.dataset.edit);
+        if (isFolderItem(it)) showTab('folders'); else openEditor(it, false);
+      } else if (b.dataset.del) {
+        deleteItem(b.dataset.del);
+      } else if (b.dataset.turn) {
+        turnItem(b.dataset.id, b.dataset.turn);
+      }
+    });
+    $('#libList').addEventListener('change', e => {
+      const t = e.target;
+      if (t.dataset.sel) {
+        if (t.checked) state.selected.add(t.dataset.sel); else state.selected.delete(t.dataset.sel);
+        renderLibrary();
+      } else if (t.dataset.cat !== undefined) {
+        visibleItems().filter(i => (i.category || 'Uncategorized') === t.dataset.cat)
+          .forEach(i => { if (t.checked) state.selected.add(i.id); else state.selected.delete(i.id); });
+        renderLibrary();
+      }
+    });
+
+    // editor
+    for (const box of ['edOps', 'edOffOps']) {
+      $('#' + box).addEventListener('change', e => {
+        const f = e.target.dataset.f;
+        if (f === 'action' || f === 'kind') {
+          const rows = collectRows(box);
+          const i = Number(e.target.closest('.oprow').dataset.i);
+          if (f === 'kind') rows[i].data = rows[i].kind === 'MultiString' ? [] : '';
+          renderOpRows(rows, box);
+        }
+      });
+      $('#' + box).addEventListener('click', e => {
+        const b = e.target.closest('[data-rm]');
+        if (!b) return;
+        const rows = collectRows(box);
+        rows.splice(Number(b.dataset.rm), 1);
+        renderOpRows(rows, box);
+      });
+    }
+    $$('[data-addop]').forEach(btn => btn.addEventListener('click', () => {
+      const box = btn.dataset.addop;
+      const rows = collectRows(box);
+      // A new Off row starts from the matching On row, so usually only the data needs changing.
+      const on = box === 'edOffOps' ? collectRows('edOps')[rows.length] : null;
+      const last = rows[rows.length - 1];
+      rows.push(on ? Object.assign({}, on) : { action: 'set', path: last && last.path ? last.path : 'HKCU\\Software\\', name: '', kind: 'DWord', data: '' });
+      renderOpRows(rows, box);
+    }));
+    $('#edCancel').addEventListener('click', () => $('#editor').close());
+    $('#edSave').addEventListener('click', saveEditor);
+
+    // add: import
+    $('#impFiles').addEventListener('change', e => loadImportFiles(Array.from(e.target.files)));
+    $('#impClearFiles').addEventListener('click', () => { state.importFiles = []; $('#impFiles').value = ''; $('#impFileInfo').textContent = ''; });
+    $('#btnParse').addEventListener('click', parseImport);
+    $('#impGroup').addEventListener('change', () => { if (state.importCands.length) parseImport(); });
+    $('#impPreview').addEventListener('change', e => {
+      const t = e.target;
+      if (t.dataset.ci === undefined) return;
+      const c = state.importCands[Number(t.dataset.ci)];
+      if (t.dataset.cf === 'include') { c.include = t.checked; renderImport(); }
+      else c[t.dataset.cf] = t.value;
+    });
+    $('#impPreview').addEventListener('input', e => {
+      const t = e.target;
+      if (t.dataset.ci !== undefined && t.dataset.cf !== 'include') state.importCands[Number(t.dataset.ci)][t.dataset.cf] = t.value;
+    });
+    $('#impPreview').addEventListener('click', async e => {
+      const b = e.target.closest('button');
+      if (!b) return;
+      if (b.dataset.copen !== undefined) { const c = state.importCands[Number(b.dataset.copen)]; c.open = !c.open; renderImport(); }
+      else if (b.id === 'impAll') { state.importCands.forEach(c => { c.include = true; }); renderImport(); }
+      else if (b.id === 'impNone') { state.importCands.forEach(c => { c.include = false; }); renderImport(); }
+      else if (b.id === 'impAdd') {
+        const chosen = state.importCands.filter(c => c.include);
+        await addCandidates(chosen);
+        state.importCands = state.importCands.filter(c => !c.include).map(c => Object.assign(c, { dup: true }));
+        renderImport();
+      }
+    });
+
+    // add: read
+    $('#btnRead').addEventListener('click', () => readKey($('#readPath').value));
+    $('#readPath').addEventListener('keydown', e => { if (e.key === 'Enter') readKey($('#readPath').value); });
+    $('#readResult').addEventListener('click', async e => {
+      const b = e.target.closest('button');
+      if (!b) return;
+      if (b.dataset.crumb) readKey(b.dataset.crumb);
+      else if (b.dataset.sub) readKey(state.readData.path + '\\' + b.dataset.sub);
+      else if (b.id === 'rdAdd') {
+        const r = state.readData;
+        const ops = Array.from(state.readSel).sort((a, b2) => a - b2).map(i => r.values[i]).map(v => ({ action: 'set', path: r.path, name: v.name, kind: v.kind, data: v.data }));
+        await addCandidates([{ name: $('#rdName').value, category: $('#rdCat').value, requires: $('#rdReq').value, ops }]);
+        state.readSel.clear();
+        renderRead();
+      }
+    });
+    $('#readResult').addEventListener('change', e => {
+      const t = e.target;
+      if (t.id === 'readAll') {
+        state.readSel = new Set(t.checked ? state.readData.values.map((v, i) => i).filter(i => !['Error', 'Unknown'].includes(state.readData.values[i].kind)) : []);
+        keepFormAndRender(renderRead, 'rd');
+      } else if (t.dataset.rv !== undefined) {
+        const i = Number(t.dataset.rv);
+        if (t.checked) state.readSel.add(i); else state.readSel.delete(i);
+        keepFormAndRender(renderRead, 'rd');
+      }
+    });
+
+    // add: watch
+    $('#btnSnap').addEventListener('click', takeSnapshot);
+    $('#btnDiff').addEventListener('click', compareSnapshot);
+    $('#btnSaveScope').addEventListener('click', async () => {
+      state.config.settings.snapshotRoots = linesOf('#watchRoots');
+      state.config.settings.snapshotExcludes = linesOf('#watchExcludes');
+      await saveConfig();
+      toast('Snapshot scope saved.');
+    });
+    $('#btnResetScope').addEventListener('click', () => {
+      state.config.settings.snapshotRoots = DEFAULT_ROOTS.slice();
+      state.config.settings.snapshotExcludes = DEFAULT_EXCLUDES.slice();
+      renderWatchScope();
+      saveConfig();
+    });
+    $('#watchResult').addEventListener('change', e => {
+      const t = e.target;
+      if (t.dataset.di !== undefined) { state.diff[Number(t.dataset.di)].include = t.checked; keepFormAndRender(renderDiff, 'wd'); }
+    });
+    $('#watchResult').addEventListener('click', async e => {
+      const b = e.target.closest('button');
+      if (!b) return;
+      if (b.id === 'dAll' || b.id === 'dNone') { state.diff.forEach(c => { c.include = b.id === 'dAll'; }); keepFormAndRender(renderDiff, 'wd'); }
+      else if (b.id === 'wdAdd') {
+        const ops = state.diff.filter(c => c.include).map(changeToOp).filter(Boolean);
+        await addCandidates([{ name: $('#wdName').value, category: $('#wdCat').value, requires: $('#wdReq').value, ops }]);
+        state.diff = state.diff.filter(c => !c.include);
+        if (state.diff.length) renderDiff();
+        else $('#watchResult').innerHTML = '<div class="empty">Saved to the library. Make another change and click Compare again, or retake the before snapshot.</div>';
+      }
+    });
+
+    // add: power
+    $('#btnPwLookup').addEventListener('click', lookupPower);
+    $('#pwQuery').addEventListener('keydown', e => { if (e.key === 'Enter') lookupPower(); });
+    $('#pwResult').addEventListener('click', e => { if (e.target.id === 'pwAdd') addPowerItem(); });
+
+    // add: blank
+    $('#btnBlank').addEventListener('click', () => openEditor({
+      id: newItemId(), type: 'registry', name: '', category: '', requires: 'none', notes: '',
+      ops: [{ action: 'set', path: 'HKCU\\Software\\', name: '', kind: 'DWord', data: '' }]
+    }, true));
+
+    // profiles
+    $('#btnNewProfile').addEventListener('click', () => newProfile());
+    $('#profList').addEventListener('click', e => {
+      const b = e.target.closest('[data-prof]');
+      if (b) { state.editProfileId = b.dataset.prof; renderProfiles(); }
+    });
+    $('#profDetail').addEventListener('input', e => {
+      const p = profileById(state.editProfileId);
+      if (!p) return;
+      if (e.target.id === 'pfName') { p.name = e.target.value; saveSoon(); $(`#profList [data-prof="${p.id}"]`).firstChild.textContent = p.name; }
+      if (e.target.id === 'pfDesc') { p.description = e.target.value; saveSoon(); }
+    });
+    $('#profDetail').addEventListener('change', e => {
+      const p = profileById(state.editProfileId);
+      const t = e.target;
+      if (!p) return;
+      if (t.dataset.pitem) {
+        if (t.checked) { if (!p.items.includes(t.dataset.pitem)) p.items.push(t.dataset.pitem); }
+        else { p.items = p.items.filter(x => x !== t.dataset.pitem); p.off = p.off.filter(x => x !== t.dataset.pitem); }
+      } else if (t.dataset.pstate) {
+        p.off = p.off.filter(x => x !== t.dataset.pstate);
+        if (t.value === 'off') p.off.push(t.dataset.pstate);
+      } else if (t.dataset.pcat !== undefined) {
+        const ids = state.config.items.filter(i => (i.category || 'Uncategorized') === t.dataset.pcat).map(i => i.id);
+        p.items = p.items.filter(x => !ids.includes(x));
+        if (t.checked) p.items.push(...ids); else p.off = p.off.filter(x => !ids.includes(x));
+      } else return;
+      saveConfig();
+      renderProfiles();
+    });
+    $('#profDetail').addEventListener('click', async e => {
+      const p = profileById(state.editProfileId);
+      if (!p) return;
+      if (e.target.id === 'pfDup') newProfile(p);
+      else if (e.target.id === 'pfExport') exportProfile(p);
+      else if (e.target.id === 'pfUse') { state.profileId = p.id; showTab('library'); }
+      else if (e.target.id === 'pfDel') {
+        if (!(await confirmDialog('Delete profile', `<p>Delete the profile <b>${esc(p.name)}</b>? Its items stay in the library.</p>`, 'Delete', true))) return;
+        state.config.profiles = state.config.profiles.filter(x => x.id !== p.id);
+        state.editProfileId = '';
+        await saveConfig();
+        renderProfiles();
+      }
+    });
+
+    // folders
+    $('#folderView').addEventListener('click', async e => {
+      const b = e.target.closest('button');
+      if (!b) return;
+      if (b.id === 'fdRootSave') {
+        state.config.settings.folderRoot = $('#fdRoot').value.trim();
+        await saveConfig();
+        toast('Folder root saved.');
+        loadFolders(true);
+      } else if (b.dataset.fadd) {
+        const it = newFolderItem(b.dataset.fadd);
+        if (itemById(it.id)) it.id = newItemId();
+        state.config.items.push(it);
+        await saveConfig();
+        try { await checkStatus([it], true); } catch (x) { toast(x.message, 'error'); }
+        renderFolders();
+      } else if (b.dataset.turn) {
+        turnItem(b.dataset.id, b.dataset.turn);
+      }
+    });
+    $('#folderView').addEventListener('change', e => {
+      const t = e.target;
+      const id = t.dataset.fmode || t.dataset.fpath || t.dataset.fperpc;
+      if (id) saveFolderTarget(id);
+    });
+    $('#folderView').addEventListener('keydown', e => {
+      if (e.key === 'Enter' && e.target.id === 'fdRoot') $('#fdRootSave').click();
+      else if (e.key === 'Enter' && e.target.dataset.fpath) e.target.blur();
+    });
+
+    // logs
+    $('#logList').addEventListener('click', e => {
+      const b = e.target.closest('[data-logname]');
+      if (b) openLog(b.dataset.logname);
+    });
+  }
+
+  // Re-render a panel that contains a candidate form without losing what the user typed.
+  function keepFormAndRender(fn, prefix) {
+    const keep = {};
+    for (const s of ['Name', 'Cat', 'Req']) { const el = $('#' + prefix + s); if (el) keep[s] = el.value; }
+    fn();
+    for (const s of Object.keys(keep)) { const el = $('#' + prefix + s); if (el) el.value = keep[s]; }
+  }
+
+  // ------------------------------------------------------------------ start
+  async function init() {
+    bind();
+    if (!token) {
+      document.body.innerHTML = '<div class="stopped">Open Workstation Configurator with <b>Start.cmd</b>.<br>This page needs the session link that Start.cmd opens.</div>';
+      return;
+    }
+    try {
+      state.info = await api('GET', '/api/info');
+      state.config = normalizeConfig(await api('GET', '/api/config'));
+    } catch (e) {
+      document.body.innerHTML = `<div class="stopped">${esc(e.message)}</div>`;
+      return;
+    }
+    renderHeader();
+    renderWatchScope();
+    renderAddProfileSelect();
+    renderLibrary();
+    refreshUndo();
+    // Check every item against this PC on launch (read-only), without blocking the window.
+    if (state.config.items.length) {
+      state.checking = true;
+      updateSummary();
+      checkStatus(state.config.items, true)
+        .catch(e => toast('Could not check status: ' + e.message, 'error'))
+        .finally(() => { state.checking = false; updateSummary(); });
+    }
+    setInterval(() => { if (!serverDown) api('GET', '/api/ping').catch(() => {}); }, 60000);
+  }
+
+  init();
+})();

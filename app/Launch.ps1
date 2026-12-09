@@ -1,0 +1,103 @@
+<#
+.SYNOPSIS
+    Workstation Configurator launcher (runs un-elevated).
+.DESCRIPTION
+    Picks a free localhost port and a random session token, starts Server.ps1 elevated
+    (one UAC prompt), waits for it, then opens the UI in an Edge app window from this
+    un-elevated process so the browser never runs as administrator.
+    Windows PowerShell 5.1 compatible. Keep this file ASCII-only.
+.PARAMETER ConfigDir
+    Use a different config folder (overrides config-path.txt and the default .\config).
+.PARAMETER NoElevate
+    Run the server without elevation (HKLM changes will fail).
+.PARAMETER BrowserTab
+    Open in the default browser as a normal tab instead of an Edge app window.
+.PARAMETER NoBrowser
+    Start the server and print the link instead of opening a browser.
+#>
+param(
+    [string]$ConfigDir,
+    [switch]$NoElevate,
+    [switch]$BrowserTab,
+    [switch]$NoBrowser,
+    [int]$IdleMinutes = 30
+)
+
+$ErrorActionPreference = 'Stop'
+$AppDir = $PSScriptRoot
+. (Join-Path $AppDir 'lib\Common.ps1')
+
+if ($ExecutionContext.SessionState.LanguageMode -ne 'FullLanguage') {
+    Write-Host "PowerShell is in $($ExecutionContext.SessionState.LanguageMode) mode on this machine; the app needs FullLanguage." -ForegroundColor Yellow
+    exit 2
+}
+
+# Free port + token.
+$tl = New-Object System.Net.Sockets.TcpListener ([Net.IPAddress]::Loopback, 0)
+$tl.Start(); $port = $tl.LocalEndpoint.Port; $tl.Stop()
+$bytes = New-Object byte[] 24
+$rng = [Security.Cryptography.RandomNumberGenerator]::Create(); $rng.GetBytes($bytes); $rng.Dispose()
+$token = ([BitConverter]::ToString($bytes) -replace '-', '').ToLowerInvariant()
+
+# Resolve the config folder here, as the signed-in user: config-path.txt may use %OneDrive% etc.,
+# which would point somewhere else (or nowhere) inside a process elevated as another admin.
+$ConfigDir = Get-WcConfigDir -AppRoot (Split-Path $AppDir -Parent) -Override $ConfigDir
+if ($ConfigDir -match '%') {
+    Write-Host "The config folder '$ConfigDir' uses an environment variable that is not set for this user." -ForegroundColor Red
+    exit 1
+}
+
+$psExe = Join-Path $PSHOME 'powershell.exe'
+$argList = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$AppDir\Server.ps1`"",
+    '-Port', $port, '-Token', $token, '-IdleMinutes', $IdleMinutes,
+    '-ConfigDir', "`"$($ConfigDir.TrimEnd('\'))`"")
+# This launcher runs as the person at the keyboard; tell the (possibly differently-elevated) server who that is.
+$me = [Security.Principal.WindowsIdentity]::GetCurrent()
+$argList += @('-UserSid', $me.User.Value, '-UserName', "`"$($me.Name)`"")
+
+$start = @{ FilePath = $psExe; ArgumentList = $argList; PassThru = $true; WindowStyle = 'Minimized' }
+$elevating = -not (Test-WcIsAdmin) -and -not $NoElevate
+if ($elevating) { $start['Verb'] = 'RunAs' }
+
+Write-Host 'Starting Workstation Configurator...'
+if ($elevating) { Write-Host 'Approve the administrator (UAC) prompt to continue.' }
+try {
+    $proc = Start-Process @start
+} catch {
+    Write-Host 'The server was not started (the UAC prompt was cancelled or failed).' -ForegroundColor Yellow
+    Write-Host 'To run without admin rights (HKLM changes will fail):  Start.cmd -NoElevate'
+    exit 1
+}
+
+# Wait for the server to accept connections.
+$ready = $false
+$deadline = (Get-Date).AddSeconds(60)
+while ((Get-Date) -lt $deadline) {
+    try { if ($proc.HasExited) { break } } catch { }
+    try {
+        $c = New-Object Net.Sockets.TcpClient
+        $c.Connect('localhost', $port); $c.Close()
+        $ready = $true; break
+    } catch { Start-Sleep -Milliseconds 300 }
+}
+if (-not $ready) {
+    Write-Host 'The server did not start. Check its window for errors.' -ForegroundColor Red
+    exit 1
+}
+
+$url = "http://localhost:$port/#token=$token"
+$edge = @(
+    "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe",
+    "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe"
+) | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -First 1
+
+if ($NoBrowser) {
+    Write-Host "Server ready. Open this link to use it: $url"
+    exit 0
+}
+if ($edge -and -not $BrowserTab) {
+    Start-Process -FilePath $edge -ArgumentList "--app=$url", '--window-size=1400,900'
+} else {
+    Start-Process $url
+}
+Write-Host "Opened http://localhost:$port/ (server window is minimized on the taskbar)."

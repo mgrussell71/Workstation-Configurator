@@ -1,0 +1,164 @@
+# Test-ServerApi.ps1 - smoke test of the HTTP API against a running Server.ps1.
+# Uses only HKCU\Software\WorkstationConfiguratorTest. Start the server first, e.g.:
+#   powershell -File app\Server.ps1 -Port 18765 -Token testtoken123 -ConfigDir $env:TEMP\wc-config -TestFolderKey HKCU\Software\WorkstationConfiguratorTest\Folders
+param([int]$Port = 18765, [string]$Token = 'testtoken123')
+
+$ErrorActionPreference = 'Stop'
+[System.Net.WebRequest]::DefaultWebProxy = $null   # never send localhost calls through a system proxy
+$base = "http://localhost:$Port"
+$h = @{ 'X-Token' = $Token }
+$script:fail = 0; $script:pass = 0
+function Check([string]$Label, [bool]$Cond, [string]$Detail = '') {
+    if ($Cond) { $script:pass++; Write-Host "  PASS  $Label" -ForegroundColor Green }
+    else { $script:fail++; Write-Host "  FAIL  $Label  $Detail" -ForegroundColor Red }
+}
+function Api($Method, $Path, $Body) {
+    $p = @{ Method = $Method; Uri = "$base$Path"; Headers = $h; ContentType = 'application/json' }
+    if ($null -ne $Body) { $p.Body = if ($Body -is [string]) { $Body } else { ConvertTo-Json -InputObject $Body -Depth 20 } }
+    Invoke-RestMethod @p
+}
+
+$k = 'HKCU\Software\WorkstationConfiguratorTest\Api'
+$item = [ordered]@{
+    id = 'itm-test1'; type = 'registry'; name = 'API test'; requires = 'explorer'
+    ops = @(
+        [ordered]@{ action = 'set'; path = $k; name = 'D'; kind = 'DWord'; data = 1 },
+        [ordered]@{ action = 'set'; path = $k; name = 'M'; kind = 'MultiString'; data = @('x') }
+    )
+}
+try {
+    $unauth = $null
+    try { Invoke-RestMethod "$base/api/info" | Out-Null } catch { $unauth = $_.Exception.Response.StatusCode.value__ }
+    Check 'API rejects missing token' ($unauth -eq 401) "$unauth"
+    $page = Invoke-WebRequest "$base/" -UseBasicParsing
+    Check 'UI served without token' ($page.StatusCode -eq 200)
+    $trav = $null
+    try { Invoke-WebRequest "$base/..%2f..%2fServer.ps1" -UseBasicParsing | Out-Null } catch { $trav = $_.Exception.Response.StatusCode.value__ }
+    Check 'path traversal blocked' ($trav -in 400, 403, 404) "$trav"
+
+    $info = Api GET '/api/info'
+    Check 'info has machineId' ([bool]$info.machineId) ($info | ConvertTo-Json -Compress)
+
+    $cfg = '{"schemaVersion":1,"items":[],"profiles":[],"note":"caf' + [char]92 + 'u00e9 ' + [char]0x00E9 + '"}'   # a JSON escape plus a real e-acute
+    Invoke-WebRequest "$base/api/config" -Method PUT -Headers $h -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($cfg)) -UseBasicParsing | Out-Null
+    $back = Invoke-WebRequest "$base/api/config" -Headers $h -UseBasicParsing
+    Check 'config round-trips verbatim' ([Text.Encoding]::UTF8.GetString($back.RawContentStream.ToArray()) -eq $cfg)
+    $bad = $null
+    try { Api PUT '/api/config' '{not json' | Out-Null } catch { $bad = $_.Exception.Response.StatusCode.value__ }
+    Check 'invalid config rejected' ($bad -eq 500)
+
+    $s = Api POST '/api/status' @{ items = @($item) }
+    Check 'status notApplied before' ($s.results[0].status -eq 'notApplied') ($s | ConvertTo-Json -Depth 9 -Compress)
+    $a = Api POST '/api/apply' @{ items = @($item) }
+    Check 'apply ok' ($a.results[0].ok) ($a | ConvertTo-Json -Depth 9 -Compress)
+    Check 'apply returns applied status' ($a.results[0].status.status -eq 'applied')
+    Check 'apply reports requires' ($a.requires -eq 'explorer')
+    $u = Api GET '/api/undo'
+    Check 'undo summary lists item' (@($u.itemIds) -contains 'itm-test1')
+    $r = Api POST '/api/reg/read' @{ path = $k }
+    $m = $r.values | Where-Object { $_.name -eq 'M' }
+    Check 'reg read single multi as array' ($m.data -is [array]) ($r | ConvertTo-Json -Depth 9 -Compress)
+    $un = Api POST '/api/undo' @{ ids = @('itm-test1'); items = @($item) }
+    Check 'undo ok' ($un.results[0].ok -and $un.results[0].restored -eq 2) ($un | ConvertTo-Json -Depth 9 -Compress)
+    Check 'status notApplied after undo' ($un.results[0].status.status -eq 'notApplied')
+    $r = Api POST '/api/reg/read' @{ path = $k }
+    Check 'undo removed created key' (-not $r.exists)
+
+    $t = Api POST '/api/snapshot/take' @{ roots = @('HKCU\Software\WorkstationConfiguratorTest'); excludes = @() }
+    Check 'snapshot taken' ($null -ne $t.keys)
+    $null = Api POST '/api/apply' @{ items = @($item) }
+    $d = Api POST '/api/snapshot/diff' @{}
+    Check 'diff sees applied values' (@($d.changes | Where-Object { $_.type -eq 'added' }).Count -eq 2) ($d | ConvertTo-Json -Depth 9 -Compress)
+    $dm = $d.changes | Where-Object { $_.name -eq 'M' }
+    Check 'diff carries structured current data' ($dm.current.kind -eq 'MultiString' -and $dm.current.data -is [array])
+    $null = Api POST '/api/undo' @{ ids = @('itm-test1'); items = @($item) }
+
+    # Toggle: ops = On, offOps = Off.
+    $tk = 'HKCU\Software\WorkstationConfiguratorTest\Toggle'
+    $titem = [ordered]@{ id = 'itm-testtg'; type = 'registry'; name = 'API toggle test'; requires = 'none'
+        ops = @([ordered]@{ action = 'set'; path = $tk; name = 'T'; kind = 'DWord'; data = 1 })
+        offOps = @([ordered]@{ action = 'set'; path = $tk; name = 'T'; kind = 'DWord'; data = 0 }) }
+    $ts = Api POST '/api/status' @{ items = @($titem) }
+    Check 'toggle state custom before' ($ts.results[0].state -eq 'custom' -and $ts.results[0].offStatus -eq 'notApplied') ($ts | ConvertTo-Json -Depth 9 -Compress)
+    $titem.applyState = 'off'
+    $ta = Api POST '/api/apply' @{ items = @($titem) }
+    Check 'toggle apply Off' ($ta.results[0].ok -and $ta.results[0].status.state -eq 'off') ($ta | ConvertTo-Json -Depth 9 -Compress)
+    $titem.applyState = 'on'
+    $ta = Api POST '/api/apply' @{ items = @($titem) }
+    Check 'toggle apply On' ($ta.results[0].ok -and $ta.results[0].status.state -eq 'on') ($ta | ConvertTo-Json -Depth 9 -Compress)
+    $tu = Api POST '/api/undo' @{ ids = @('itm-testtg'); items = @($titem) }
+    Check 'toggle undo restores original' ($tu.results[0].ok -and $tu.results[0].status.state -eq 'custom') ($tu | ConvertTo-Json -Depth 9 -Compress)
+    $nitem = [ordered]@{ id = 'itm-testno'; type = 'registry'; name = 'API no-off test'; applyState = 'off'
+        ops = @([ordered]@{ action = 'set'; path = $tk; name = 'N'; kind = 'DWord'; data = 1 }) }
+    $na = Api POST '/api/apply' @{ items = @($nitem) }
+    Check 'Off refused without offOps' (-not $na.results[0].ok) ($na | ConvertTo-Json -Depth 9 -Compress)
+
+    $pw = Api POST '/api/power/lookup' @{ query = 'SUB_SLEEP UNATTENDSLEEP' }
+    Check 'power lookup' ($pw.settingName -eq 'System unattended sleep timeout' -and $null -ne $pw.ac) ($pw | ConvertTo-Json -Compress)
+    $pbad = $null
+    try { Api POST '/api/power/lookup' @{ query = '7bc499c7-dda4-4e9b-8b2c-72c7dd8f5ba7' } | Out-Null } catch { $pbad = $_.Exception.Response.StatusCode.value__ }
+    Check 'power lookup rejects unknown GUID' ($pbad -eq 500)
+    # Same value as now, so applying changes nothing; undo then writes the same value back.
+    $pitem = [ordered]@{ id = 'itm-testpw'; type = 'power'; name = 'API power test'; requires = 'none'
+        ops = @([ordered]@{ action = 'power'; subgroup = 'SUB_SLEEP'; setting = 'UNATTENDSLEEP'; ac = $pw.ac; dc = $null }) }
+    $ps = Api POST '/api/status' @{ items = @($pitem) }
+    Check 'power status matches current value' ($ps.results[0].status -eq 'applied') ($ps | ConvertTo-Json -Depth 9 -Compress)
+    $pa = Api POST '/api/apply' @{ items = @($pitem) }
+    Check 'power apply ok' ($pa.results[0].ok) ($pa | ConvertTo-Json -Depth 9 -Compress)
+    $pu = Api POST '/api/undo' @{ ids = @('itm-testpw'); items = @($pitem) }
+    Check 'power undo ok' ($pu.results[0].ok -and $pu.results[0].restored -eq 1) ($pu | ConvertTo-Json -Depth 9 -Compress)
+
+    # Folders: read-only checks (nothing is redirected).
+    $fi = Api GET '/api/folders'
+    Check 'folders listed' (@($fi.folders).Count -eq 11 -and $fi.profile) ($fi | ConvertTo-Json -Depth 4 -Compress)
+    $music = ($fi.folders | Where-Object { $_.folder -eq 'Music' }).current
+    $fr = Api POST '/api/folders/resolve' @{ root = 'C:\WcRootTest'; paths = @('%ROOT%\Music - %MACHINE%', '%NOPE%\x') }
+    Check 'folder paths resolve per PC' ($fr.results[0].full -eq "C:\WcRootTest\Music - $env:COMPUTERNAME" -and $fr.results[1].error) ($fr | ConvertTo-Json -Depth 4 -Compress)
+    $fitem = [ordered]@{ id = 'fld-test'; type = 'folder'; name = 'API folder test'; requires = 'signout'
+        ops = @([ordered]@{ action = 'folder'; folder = 'Music'; path = $music })
+        offOps = @([ordered]@{ action = 'folder'; folder = 'Music'; path = 'C:\WcRootTest\Music' }) }
+    $fs = Api POST '/api/status' @{ items = @($fitem) }
+    Check 'folder status: current location = On' ($fs.results[0].state -eq 'on' -and $fs.results[0].offStatus -eq 'notApplied') ($fs | ConvertTo-Json -Depth 9 -Compress)
+    $fp = Api POST '/api/folders/plan' @{ items = @(([pscustomobject]$fitem) | Select-Object *, @{ n = 'applyState'; e = { 'off' } }) }
+    Check 'folder plan for Off' ($fp.plans[0].id -eq 'fld-test' -and $fp.plans[0].target -eq 'C:\WcRootTest\Music' -and -not $fp.plans[0].same) ($fp | ConvertTo-Json -Depth 6 -Compress)
+
+    if ($fi.testKey) {
+        # Apply + undo a folder for real, but against the sandbox key and temp folders.
+        $usf = 'Software\WorkstationConfiguratorTest\Folders\User Shell Folders'
+        $hk = [Microsoft.Win32.RegistryKey]::OpenBaseKey('CurrentUser', 'Registry64')
+        function UsfDesktop { $k = $hk.OpenSubKey($usf); try { [Environment]::ExpandEnvironmentVariables([string]$k.GetValue('Desktop', '', 'DoNotExpandEnvironmentNames')) } finally { $k.Close() } }
+        $ft = Join-Path $env:TEMP ('wc-apifolder-' + [Guid]::NewGuid().ToString('N').Substring(0, 6))
+        New-Item -ItemType Directory "$ft\Old" -Force | Out-Null; Set-Content "$ft\Old\keep.txt" 'x'
+        $k = $hk.CreateSubKey($usf); $k.SetValue('Desktop', "$ft\Old", 'ExpandString'); $k.Close()
+        try {
+            $ditem = [ordered]@{ id = 'fld-apitest'; type = 'folder'; name = 'API folder test'; requires = 'signout'
+                ops = @([ordered]@{ action = 'folder'; folder = 'Desktop'; path = "$ft\New" })
+                offOps = @([ordered]@{ action = 'folder'; folder = 'Desktop'; path = "$ft\Old" }) }
+            $da = Api POST '/api/apply' @{ items = @(([pscustomobject]$ditem) | Select-Object *, @{ n = 'applyState'; e = { 'on' } }, @{ n = 'fileAction'; e = { 'move' } }) }
+            Check 'folder apply ok, needs sign-out' ($da.results[0].ok -and $da.requires -eq 'signout') ($da | ConvertTo-Json -Depth 9 -Compress)
+            Check 'folder apply moved the files' ((Test-Path "$ft\New\keep.txt") -and -not (Test-Path "$ft\Old\keep.txt"))
+            Check 'folder apply changed the location' ((UsfDesktop) -eq "$ft\New") (UsfDesktop)
+            Check 'folder now On' ($da.results[0].status.state -eq 'on')
+            Check 'folder undo saved' (@((Api GET '/api/undo').itemIds) -contains 'fld-apitest')
+            $du = Api POST '/api/undo' @{ ids = @('fld-apitest'); items = @($ditem) }
+            Check 'folder undo restores the location' ($du.results[0].ok -and (UsfDesktop) -eq "$ft\Old") (UsfDesktop)
+            $bad = [ordered]@{ id = 'fld-apitest'; type = 'folder'; name = 'API folder test'; requires = 'signout'
+                ops = @([ordered]@{ action = 'folder'; folder = 'Desktop'; path = '%NOPE%\x' }) }
+            $db = Api POST '/api/apply' @{ items = @($bad) }
+            Check 'folder apply with a bad path fails and writes nothing' (-not $db.results[0].ok -and (UsfDesktop) -eq "$ft\Old") ($db | ConvertTo-Json -Depth 9 -Compress)
+        } finally { Remove-Item $ft -Recurse -Force -ErrorAction SilentlyContinue }
+    } else {
+        Write-Host '  SKIP  folder apply/undo (start the server with -TestFolderKey HKCU\Software\WorkstationConfiguratorTest\Folders)' -ForegroundColor Yellow
+    }
+
+    $l = Api GET '/api/logs'
+    Check 'logs listed' (@($l.logs).Count -ge 2)
+    $txt = Invoke-WebRequest "$base/api/log?name=$($l.logs[0].name)" -Headers $h -UseBasicParsing
+    Check 'log readable' ($txt.Content -match 'API (power |toggle |no-off |folder )?test')
+} finally {
+    $b = [Microsoft.Win32.RegistryKey]::OpenBaseKey('CurrentUser', 'Registry64')
+    $b.DeleteSubKeyTree('Software\WorkstationConfiguratorTest', $false)
+}
+Write-Host ''
+Write-Host "Passed: $script:pass  Failed: $script:fail"
+if ($script:fail) { exit 1 }
