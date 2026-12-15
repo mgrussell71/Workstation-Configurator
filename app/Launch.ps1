@@ -14,12 +14,18 @@
     Open in the default browser as a normal tab instead of an Edge app window.
 .PARAMETER NoBrowser
     Start the server and print the link instead of opening a browser.
+.PARAMETER CheckUpdate
+    Check GitHub for a newer release, list what is new, and exit (no server, no admin prompt).
+.PARAMETER Update
+    Install the newest release (backing up this copy first), then exit. Close the app first.
 #>
 param(
     [string]$ConfigDir,
     [switch]$NoElevate,
     [switch]$BrowserTab,
     [switch]$NoBrowser,
+    [switch]$CheckUpdate,
+    [switch]$Update,
     [int]$IdleMinutes = 30
 )
 
@@ -46,6 +52,8 @@ if ($ConfigDir -match '%') {
     Write-Host "The config folder '$ConfigDir' uses an environment variable that is not set for this user." -ForegroundColor Red
     exit 1
 }
+
+if ($CheckUpdate -or $Update) { & (Join-Path $AppDir 'lib\UpdateCli.ps1') -ConfigDir $ConfigDir -Install:$Update; exit $LASTEXITCODE }
 
 $psExe = Join-Path $PSHOME 'powershell.exe'
 $argList = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$AppDir\Server.ps1`"",

@@ -370,7 +370,7 @@
     catch (e) { if (manual) toast('Could not check for updates: ' + e.message, 'error'); return; }
     const old = $('#updateBanner');
     if (old) old.remove();
-    if (u.available && (manual || (!u.skipped && !u.devCheckout))) {
+    if (u.available && (manual || !u.skipped)) {
       const n = u.changes.length;
       $('#warnings').insertAdjacentHTML('beforeend',
         `<div class="banner ok" id="updateBanner">An update to Workstation Configurator is available${u.unknownBase ? '' : ` (${n} change${n === 1 ? '' : 's'})`}.` +
@@ -388,8 +388,8 @@
     const auto = `<label class="inline" style="margin-top:12px"><input type="checkbox" id="updAuto" ${u.auto ? 'checked' : ''}> Check for updates automatically (once a day)</label>`;
     const fmtDate = d => (d ? new Date(d).toLocaleDateString() : '');
     let html, ok;
-    if (!u.available) {
-      html = `<p>You're up to date (${esc(versionLabel())}).</p>`;
+    if (!u.newer) {
+      html = `<p>${esc(u.message && u.message !== 'Up to date.' ? u.message : "You're up to date")} (${esc(versionLabel())}).</p>`;
       ok = null;
     } else {
       const list = u.changes.map(c => {
@@ -399,15 +399,15 @@
       }).join('');
       html = `<p class="muted">You have ${esc(versionLabel())}.</p>
         <h3>${u.unknownBase ? 'Recent changes' : "What's new"}</h3><ul class="changes">${list}</ul>`;
-      if (u.devCheckout) {
-        html += '<div class="banner warn">This copy is a git checkout (a development copy). Update it with <code>git pull</code>.</div>';
+      if (!u.available) {
+        html += `<div class="banner warn">${esc(u.message || 'This copy cannot be updated from here.')}</div>`;
         ok = null;
       } else {
         html += '<p class="hint">Only the app files are replaced. Your library, profiles, undo data and logs are not touched. A copy of the current version is saved in the <code>backups</code> folder first, and the app restarts when the update is installed.</p>';
         ok = 'Update now';
       }
     }
-    const go = await confirmDialog(u.available ? 'Update Workstation Configurator' : 'Updates', html + auto, ok || 'Close', false, !ok);
+    const go = await confirmDialog(u.newer ? 'Update Workstation Configurator' : 'Updates', html + auto, ok || 'Close', false, !ok);
     const autoNow = $('#updAuto').checked;
     if (autoNow !== u.auto) {
       try { await api('POST', '/api/update/settings', { auto: autoNow }); } catch (e) { toast(e.message, 'error'); }
@@ -418,9 +418,10 @@
   async function installUpdate(sha) {
     $('#busyText').textContent = 'Downloading and installing the update...';
     $('#busy').hidden = false;
-    try { await api('POST', '/api/update/apply', { sha }); }
+    let r;
+    try { r = await api('POST', '/api/update/apply', { sha }); }
     catch (e) { $('#busy').hidden = true; toast('Update failed: ' + e.message, 'error'); return; }
-    await restartServer('Restarting with the new version...');
+    await restartServer((r && r.message ? r.message + ' ' : '') + 'Restarting with the new version...');
   }
 
   function showTab(name) {

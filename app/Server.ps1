@@ -621,7 +621,7 @@ function Invoke-WcRequest($Ctx) {
             'POST /api/update/settings' { Send-WcJson $res 200 (Set-WcUpdateSettings $StateDir $body) }
             'POST /api/update/apply' {
                 Write-Host "  Installing update $([string]$body.sha)"
-                Send-WcJson $res 200 (Install-WcUpdate $AppRoot ([string]$body.sha))
+                Send-WcJson $res 200 (Install-WcUpdate $AppRoot $StateDir ([string]$body.sha))
             }
             'POST /api/restart' { Send-WcJson $res 200 @{ ok = $true }; Start-WcRestart }
             'POST /api/shutdown' { $script:Running = $false; Send-WcJson $res 200 @{ ok = $true } }

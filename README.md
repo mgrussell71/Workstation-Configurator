@@ -21,6 +21,8 @@ Options (pass to `Start.cmd`):
 | `-NoElevate` | Don't ask for admin rights. HKCU changes work, HKLM changes fail. |
 | `-BrowserTab` | Open in your default browser as a normal tab instead of an Edge app window. |
 | `-ConfigDir "D:\path"` | Use a different config folder for this run. |
+| `-CheckUpdate` | Check GitHub for a newer release, list what's new, and exit (no admin prompt). |
+| `-Update` | Install the newest release, then exit. Close the app first, or click **Restart app** after. |
 
 ## Updates
 
@@ -33,11 +35,15 @@ The app checks this repository once a day. When there is a new release, a bar ap
 - The app restarts by itself with the new version.
 - Check any time by clicking the version in the footer. Untick **Check for updates automatically**
   there to stop the daily check (this is saved per PC).
+- From a command prompt: `Start.cmd -CheckUpdate` lists what's new; `Start.cmd -Update` installs it.
+- Before anything is replaced, the release is checked: it must be one of the releases GitHub lists
+  for this repository, contain every required file, and every PowerShell script in it must parse.
+  If installing fails partway, the previous version is put back.
 - A copy downloaded from GitHub as a zip shows *version unknown* until its first update.
 - A git checkout (a development copy) is never updated by the app: use `git pull`.
 
-The app talks to GitHub only for this (`api.github.com` to list releases, `codeload.github.com` to
-download one), and sends nothing about you or your PC.
+The app talks to GitHub only for this (`api.github.com` to list releases and request one, which
+GitHub serves from `codeload.github.com`), and sends nothing about you or your PC.
 
 ## Where your settings live
 
@@ -180,7 +186,7 @@ node tests\regparse.test.js                      # .reg parser + parse-only pass
 # API test: start a server first, then
 powershell -File app\Server.ps1 -Port 18765 -Token testtoken123 -ConfigDir $env:TEMP\wc-test -TestFolderKey HKCU\Software\WorkstationConfiguratorTest\Folders
 powershell -File tests\Test-ServerApi.ps1
-powershell -File tests\Test-Updater.ps1          # offline; add -Online to also download and install the latest release into a temp copy
+powershell -File tests\Test-Updater.ps1          # offline (fake GitHub, temp copies); -Online also installs the real latest release into a temp copy
 ```
 
 ## Releases (for contributors)
