@@ -692,30 +692,6 @@
       ]
     },
     {
-      "id": "itm-a86114171f",
-      "type": "registry",
-      "name": "No automatic Windows Update restart while someone is signed in",
-      "category": "Windows Update",
-      "requires": "none",
-      "notes": "Windows Update policy. Off removes the policy.",
-      "offOps": [
-        {
-          "action": "deleteValue",
-          "path": "HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsUpdate\\AU",
-          "name": "NoAutoRebootWithLoggedOnUsers"
-        }
-      ],
-      "ops": [
-        {
-          "action": "set",
-          "path": "HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsUpdate\\AU",
-          "name": "NoAutoRebootWithLoggedOnUsers",
-          "kind": "DWord",
-          "data": 1
-        }
-      ]
-    },
-    {
       "id": "itm-4a384d5471",
       "type": "registry",
       "name": "Allow Remote Desktop connections",
