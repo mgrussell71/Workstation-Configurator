@@ -102,6 +102,12 @@ t('toReg round-trips every value kind and action', () => {
   const bytes = R.encodeUtf16(text);
   assert.strictEqual(R.decode(bytes), text);
 });
+t('toReg writes path ops as comments only', () => {
+  const text = R.toReg([{ name: 'Tool', ops: [{ action: 'path', mode: 'add', scope: 'user', dir: 'C:\\Tools' }] }]);
+  assert.ok(text.includes(';   add C:\\Tools (User PATH)'));
+  assert.ok(!/^\[/m.test(text));
+});
+
 t('toReg writes power ops as powercfg comments only', () => {
   const ops = [
     { action: 'set', path: 'HKCU\\Software\\WcT', name: 'A', kind: 'DWord', data: 1 },

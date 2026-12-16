@@ -151,10 +151,36 @@ try {
         Write-Host '  SKIP  folder apply/undo (start the server with -TestFolderKey HKCU\Software\WorkstationConfiguratorTest\Folders)' -ForegroundColor Yellow
     }
 
+    # PATH: only with the sandbox key, never the real PATH.
+    if ($fi.testKey) {
+        $pk = [Microsoft.Win32.RegistryKey]::OpenBaseKey('CurrentUser', 'Registry64').CreateSubKey('Software\WorkstationConfiguratorTest\Folders\User Environment')
+        $pk.SetValue('Path', 'C:\One;%SystemRoot%;', 'ExpandString')
+        function RawPath { [string]$pk.GetValue('Path', '', 'DoNotExpandEnvironmentNames') }
+        $pd = Join-Path $env:TEMP ('wc-apipath-' + [Guid]::NewGuid().ToString('N').Substring(0, 6))
+        New-Item -ItemType Directory $pd | Out-Null; Set-Content "$pd\wcapi.exe" 'x'
+        try {
+            $pp = Api POST '/api/path/plan' @{ path = "$pd\wcapi.exe"; scope = 'user' }
+            Check 'path plan' ($pp.dir -and $pp.program -eq 'wcapi.exe' -and $pp.programs -is [array] -and -not $pp.error) ($pp | ConvertTo-Json -Depth 5 -Compress)
+            $o = { param($m) [ordered]@{ action = 'path'; mode = $m; scope = 'user'; dir = $pp.template } }
+            $xi = [ordered]@{ id = 'itm-testpath'; type = 'path'; name = 'API path test'; requires = 'none'; ops = @(& $o 'add'); offOps = @(& $o 'remove') }
+            $xa = Api POST '/api/apply' @{ items = @($xi) }
+            Check 'path apply adds at the end' ($xa.results[0].ok -and $xa.results[0].status.state -eq 'on' -and (RawPath) -eq "C:\One;%SystemRoot%;$($pp.dir)") (RawPath)
+            $xl = Api GET '/api/path'
+            Check 'path list marks the entry' ($xl.user.entries[-1].itemId -eq 'itm-testpath' -and $xl.machine.entries -is [array]) ($xl | ConvertTo-Json -Depth 5 -Compress)
+            $xi.applyState = 'off'
+            $xo = Api POST '/api/apply' @{ items = @($xi) }
+            Check 'path Off restores the old text' ($xo.results[0].ok -and $xo.results[0].status.state -eq 'off' -and (RawPath) -eq 'C:\One;%SystemRoot%;') (RawPath)
+            $xi.applyState = 'on'
+            $null = Api POST '/api/apply' @{ items = @($xi) }
+            $xu = Api POST '/api/undo' @{ ids = @('itm-testpath'); items = @() }
+            Check 'path undo works without the library item' ($xu.results[0].ok -and (RawPath) -eq 'C:\One;%SystemRoot%;') (RawPath)
+        } finally { $pk.Close(); Remove-Item $pd -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+
     $l = Api GET '/api/logs'
     Check 'logs listed' (@($l.logs).Count -ge 2)
     $txt = Invoke-WebRequest "$base/api/log?name=$($l.logs[0].name)" -Headers $h -UseBasicParsing
-    Check 'log readable' ($txt.Content -match 'API (power |toggle |no-off |folder )?test')
+    Check 'log readable' ($txt.Content -match 'API (power |toggle |no-off |folder |path )?test')
 } finally {
     $b = [Microsoft.Win32.RegistryKey]::OpenBaseKey('CurrentUser', 'Registry64')
     $b.DeleteSubKeyTree('Software\WorkstationConfiguratorTest', $false)

@@ -114,6 +114,20 @@ Saved Games, Links, Contacts, Searches) to one place, such as a folder in OneDri
 - Sign out and back in afterwards so every app uses the new location. If a OneDrive policy manages known
   folders on the PC, the tab says so.
 
+**PATH**: make a standalone program (such as `terraform.exe`) available from any command prompt.
+- Paste or browse to the program, or paste its folder, and click **Add to PATH**. The folder goes at the **end** of PATH; nothing
+  else in PATH is changed, moved or removed.
+- **User PATH** (the default) covers your own command prompts and needs no administrator rights. **System PATH** is for
+  programs that other accounts or services must find; the app warns if people other than administrators can
+  add files to that folder.
+- Before adding, it tells you if the folder is missing or already in PATH, or if another program with the same name is in
+  PATH and which one Windows will run.
+- Each folder becomes an On/Off item in your library (category *Command-line PATH*), so you can turn it on from your other PCs. Off and
+  Undo take out only the entry the app added on that PC. Folders in your profile or OneDrive are saved as
+  `%USERPROFILE%\...` or `%OneDriveConsumer%\...`, so they work on PCs where those are somewhere else.
+- The rest of PATH is listed read-only, with missing folders and duplicates flagged.
+- Open a new command prompt afterwards; windows that are already open keep the old PATH.
+
 **Profiles**: named subsets of the library (e.g. *Work laptop*, *Home desktop*, *VM*). For each toggle a profile
 can apply On or Off.
 
@@ -167,6 +181,10 @@ redirect a user folder. `folder` is one of `Desktop`, `Documents`, `Downloads`, 
 `Shell Folders` cache) with the target resolved for this PC, using `%USERPROFILE%` when it is inside the profile.
 Export profile lists folder ops as comments.
 
+`path` ops (`{ "action": "path", "mode": "add", "scope": "user", "dir": "C:\\Tools" }`, item `"type": "path"`) add a folder to
+the end of PATH, or take it out with `"mode": "remove"`. `scope` is `user` or `machine` (System PATH). `dir` may use the same
+variables as folder targets, except `%ROOT%`, and is written as a full path. Export profile lists path ops as comments.
+
 ## Safety notes
 
 - The app only listens on `localhost`, and every API call needs a random per-session token.
@@ -191,6 +209,7 @@ The app does not try to bypass your organization's policies.
 powershell -File tests\Test-RegistryEngine.ps1   # sandbox key only: HKCU\Software\WorkstationConfiguratorTest
 powershell -File tests\Test-PowerEngine.ps1      # reads power settings; nudges one value by 1 s, then restores it
 powershell -File tests\Test-FolderEngine.ps1     # scratch key HKCU\Software\WcTest-Folders + temp folders; redirects nothing
+powershell -File tests\Test-PathEngine.ps1       # scratch key HKCU\Software\WcTest-Path + temp folders; the real PATH is not touched
 node tests\regparse.test.js                      # .reg parser + parse-only pass over "Archive\Tweaks\" if present
 # API test: start a server first, then
 powershell -File app\Server.ps1 -Port 18765 -Token testtoken123 -ConfigDir $env:TEMP\wc-test -TestFolderKey HKCU\Software\WorkstationConfiguratorTest\Folders
@@ -210,5 +229,5 @@ offered it, and the commit messages since a copy's version are shown as "What's 
 
 ## Roadmap (Phase 2)
 
-winget app installs, Windows optional features, services, choosing/importing whole power plans, environment variables/PATH,
+winget app installs, Windows optional features, services, choosing/importing whole power plans, environment variables,
 files and dotfiles, and *Export profile as a standalone .ps1* for unattended builds.

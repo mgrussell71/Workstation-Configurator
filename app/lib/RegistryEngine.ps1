@@ -8,6 +8,7 @@
 #   { action: 'createKey',   path: 'HKCU\...' }
 #   { action: 'power', ... }  -> handled by PowerEngine.ps1 (dot-source it too)
 #   { action: 'folder', ... } -> handled by FolderEngine.ps1 (dot-source it too)
+#   { action: 'path', ... }   -> handled by PathEngine.ps1 (dot-source it too); applied with Invoke-WcPathOp
 # Data by kind: String/ExpandString = string, MultiString = string[], DWord = number (unsigned),
 #               QWord = decimal string (unsigned), Binary/None = hex string "0a,ff,..."
 
@@ -274,6 +275,7 @@ function Test-WcOp {
             }
             'power' { return Test-WcPowerOp $Op }
             'folder' { return Test-WcFolderOp $Op }
+            'path' { return Test-WcPathOp $Op }
             default { return New-WcOpStatus 'error' $null "Unknown action '$($Op.action)'" }
         }
     } catch {
@@ -418,6 +420,7 @@ function New-WcUndoEntry {
 function Restore-WcUndoEntry {
     param($Entry, [string]$KeysDir)
     if ($Entry.type -eq 'power') { Restore-WcPowerUndoEntry $Entry; return }
+    if ($Entry.type -eq 'path') { [void](Remove-WcPathEntry $Entry); return }
     $r = Resolve-WcRegPath $Entry.path
     switch ($Entry.type) {
         'value' {

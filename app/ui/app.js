@@ -102,7 +102,8 @@
     readSel: new Set(),
     diff: null,
     power: null,
-    folders: null         // GET /api/folders: where each user folder points on this PC
+    folders: null,        // GET /api/folders: where each user folder points on this PC
+    path: null            // GET /api/path: both PATHs on this PC
   };
 
   function randHex(n) {
@@ -189,9 +190,12 @@
   const isPower = o => o && o.action === 'power';
   const isFolder = o => o && o.action === 'folder';
   const isFolderItem = it => it && (it.type === 'folder' || (it.ops || []).some(isFolder));
+  const isPath = o => o && o.action === 'path';
+  const isPathItem = it => it && (it.type === 'path' || (it.ops || []).some(isPath));
+  const scopeLabel = s => (s === 'machine' ? 'System PATH' : 'User PATH');
   const folderLabel = key => (FOLDERS.find(f => f[0] === key) || [key, key])[1];
-  const hivesOf = ops => Array.from(new Set(ops.map(o => isPower(o) ? 'Power plan' : isFolder(o) ? 'User folder' : String(o.path || '').split('\\')[0]))).join(', ');
-  const itemTypeOf = ops => (ops.some(isFolder) ? 'folder' : ops.some(isPower) ? 'power' : 'registry');
+  const hivesOf = ops => Array.from(new Set(ops.map(o => isPower(o) ? 'Power plan' : isFolder(o) ? 'User folder' : isPath(o) ? scopeLabel(o.scope) : String(o.path || '').split('\\')[0]))).join(', ');
+  const itemTypeOf = ops => (ops.some(isPath) ? 'path' : ops.some(isFolder) ? 'folder' : ops.some(isPower) ? 'power' : 'registry');
   function fmtBytes(n) {
     n = Number(n) || 0;
     const u = ['bytes', 'KB', 'MB', 'GB', 'TB'];
@@ -223,7 +227,8 @@
   const DETAIL_FIELDS = [['does', 'What it does'], ['on', 'On'], ['off', 'Off'], ['default', 'Windows default'], ['works', 'Works on'], ['effects', 'Good to know']];
   const NEEDS = { none: 'Nothing. It takes effect straight away, or the next time the app or window opens.', explorer: 'Restart Explorer', signout: 'Sign out and back in', reboot: 'Restart the PC' };
   // Machine-wide keys need admin rights, and so do per-user policies: Windows lets users read those but not change them.
-  const needsAdmin = ops => ops.some(o => /^HK(LM|CR|U\\|CC)/i.test(o.path || '') || /^HKCU\\Software\\(Policies|Microsoft\\Windows\\CurrentVersion\\Policies)(\\|$)/i.test(o.path || ''));
+  const isMachineWide = o => /^HK(LM|CR|U\\|CC)/i.test(o.path || '') || (isPath(o) && o.scope === 'machine');
+  const needsAdmin = ops => ops.some(o => isMachineWide(o) || /^HKCU\\Software\\(Policies|Microsoft\\Windows\\CurrentVersion\\Policies)(\\|$)/i.test(o.path || ''));
   function detailsHtml(it) {
     const d = it.details || {};
     const rows = DETAIL_FIELDS.filter(([k]) => d[k]).map(([k, label]) => [label, d[k]]);
@@ -286,6 +291,15 @@
           ${showSt ? `<td>${opStatusHtml(s)}</td>` : ''}</tr>`;
         return;
       }
+      if (isPath(o)) {
+        const s = showSt ? st.ops[i] : null;
+        h += `<tr><td><span class="act folder">${o.mode === 'remove' ? 'Remove from PATH' : 'Add to PATH'}</span></td>
+          <td class="path">${esc(scopeLabel(o.scope))}</td>
+          <td class="muted">${o.mode === 'remove' ? 'only if this app added it' : 'at the end'}</td>
+          <td><code>${esc(o.dir)}</code>${s && s.current && s.current.target && s.current.target !== o.dir ? `<div class="muted small">on this PC: ${esc(s.current.target)}</div>` : ''}</td>
+          ${showSt ? `<td>${opStatusHtml(s)}</td>` : ''}</tr>`;
+        return;
+      }
       if (isPower(o)) {
         h += `<tr><td><span class="act power">${esc(ACTIONS.power)}</span></td>
           <td class="path">${esc(powerName(o))}<div class="muted mono small">${esc(o.subgroup)} ${esc(o.setting)}</div></td>
@@ -311,6 +325,7 @@
     let h = `<span class="dot ${cls}"></span>${esc(label)}`;
     if (s.status !== 'match') {
       if (s.current && s.current.folder) h += `<div class="cur">now: <code>${esc(s.current.path)}</code>${s.status === 'error' ? `<br><span class="muted">${esc(s.message)}</span>` : ''}</div>`;
+      else if (s.current && s.current.pathEntry) h += `<div class="cur">${esc(s.message)}</div>`;
       else if (s.current && s.current.power) h += `<div class="cur">now: ${powerPair(s.current.ac, s.current.dc, s.current.units)}<br><span class="muted">${esc(s.message)}</span></div>`;
       else if (s.current) h += `<div class="cur">now: ${fmtData(s.current.kind, s.current.data)}</div>`;
       else if (s.message) h += `<div class="cur">${esc(s.message)}</div>`;
@@ -340,7 +355,7 @@
   }
 
   function itemSig(it) {
-    return (it.ops || []).map(o => isFolder(o) ? ['folder', String(o.folder).toLowerCase(), String(o.path).toLowerCase()].join('|') : isPower(o) ? ['power', String(o.subgroup).toLowerCase(), String(o.setting).toLowerCase(), o.ac, o.dc].join('|') : [o.action, String(o.path).toLowerCase(), String(o.name || '').toLowerCase(), o.kind || '', JSON.stringify(o.data == null ? '' : o.data)].join('|')).sort().join('\n');
+    return (it.ops || []).map(o => isPath(o) ? ['path', o.scope, o.mode, String(o.dir).toLowerCase()].join('|') : isFolder(o) ? ['folder', String(o.folder).toLowerCase(), String(o.path).toLowerCase()].join('|') : isPower(o) ? ['power', String(o.subgroup).toLowerCase(), String(o.setting).toLowerCase(), o.ac, o.dc].join('|') : [o.action, String(o.path).toLowerCase(), String(o.name || '').toLowerCase(), o.kind || '', JSON.stringify(o.data == null ? '' : o.data)].join('|')).sort().join('\n');
   }
 
   function riskTags(ops) {
@@ -460,6 +475,7 @@
     if (name === 'profiles') renderProfiles();
     if (name === 'logs') loadLogs();
     if (name === 'folders') { renderFolders(); loadFolders(true); }
+    if (name === 'path') { renderPath(); loadPath(true); }
     if (name === 'add') renderAddProfileSelect();
   }
 
@@ -479,7 +495,7 @@
     if (state.category) items = items.filter(i => (i.category || 'Uncategorized') === state.category);
     const q = state.search.trim().toLowerCase();
     if (q) {
-      items = items.filter(i => [i.name, i.category, i.notes].concat(Object.values(i.details || {}), (i.ops || []).map(o => isFolder(o) ? folderLabel(o.folder) + ' ' + o.path : isPower(o) ? powerName(o) + ' ' + o.subgroup + ' ' + o.setting : o.path + ' ' + (o.name || ''))).join(' ').toLowerCase().includes(q));
+      items = items.filter(i => [i.name, i.category, i.notes].concat(Object.values(i.details || {}), (i.ops || []).map(o => isPath(o) ? scopeLabel(o.scope) + ' ' + o.dir : isFolder(o) ? folderLabel(o.folder) + ' ' + o.path : isPower(o) ? powerName(o) + ' ' + o.subgroup + ' ' + o.setting : o.path + ' ' + (o.name || ''))).join(' ').toLowerCase().includes(q));
     }
     return items;
   }
@@ -532,7 +548,7 @@
     if (open) {
       detail = it.notes && it.notes.includes('\n') ? `<div class="notes" style="white-space:pre-wrap;margin-bottom:6px">${esc(it.notes)}</div>` : '';
       detail += detailsHtml(it);
-      detail += `<details class="regvals"><summary>${it.ops.every(isFolder) ? 'Exact change' : it.ops.every(isPower) ? 'Exact power settings' : 'Exact registry values'}</summary>`;
+      detail += `<details class="regvals"><summary>${it.ops.every(o => isFolder(o) || isPath(o)) ? 'Exact change' : it.ops.every(isPower) ? 'Exact power settings' : 'Exact registry values'}</summary>`;
       if (off) {
         detail += `<h4 class="opshead">On</h4>${opsTableHtml(it.ops, st)}<h4 class="opshead">Off</h4>${opsTableHtml(it.offOps, st && st.offOps ? { ops: st.offOps } : null)}`;
       } else {
@@ -672,7 +688,7 @@
   async function runApply(jobs, ask, skipped) {
     const opsOf = j => opsFor(j.item, j.to);
     const nOps = jobs.reduce((n, j) => n + opsOf(j).length, 0);
-    const hklm = jobs.filter(j => opsOf(j).some(o => /^HK(LM|CR|U\\|CC)/i.test(o.path || ''))).length;
+    const hklm = jobs.filter(j => opsOf(j).some(isMachineWide)).length;
     const power = jobs.filter(j => opsOf(j).some(isPower)).length;
     const dels = jobs.filter(j => opsOf(j).some(o => o.action === 'deleteKey'));
     const nameOf = j => esc(j.item.name) + (hasOff(j.item) ? ` <span class="tag">${TOGGLE[j.to]}</span>` : '');
@@ -692,7 +708,7 @@
         <ul>${jobs.slice(0, 12).map(j => `<li>${nameOf(j)}</li>`).join('')}${jobs.length > 12 ? `<li>...and ${jobs.length - 12} more</li>` : ''}</ul>
         <p class="muted">The current values are saved first, so each item can be undone on this PC.</p>`;
       if (skipped) body += `<p class="muted">${skipped} checked item${skipped === 1 ? ' has' : 's have'} no Off state and ${skipped === 1 ? 'is' : 'are'} left out.</p>`;
-      if (hklm) body += `<p class="muted">${hklm} item${hklm === 1 ? '' : 's'} change machine-wide settings (HKLM/HKCR).</p>`;
+      if (hklm) body += `<p class="muted">${hklm} item${hklm === 1 ? '' : 's'} change machine-wide settings.</p>`;
       if (power) body += `<p class="muted">${power} item${power === 1 ? '' : 's'} change settings in the power plan that is active now.</p>`;
       if (dels.length) body += `<div class="banner bad">${dels.length} item${dels.length === 1 ? '' : 's'} delete whole registry keys: ${dels.map(j => esc(j.item.name)).join(', ')}. A backup .reg is exported first.</div>`;
       if (plans.length) body += folderPlansHtml(plans, policy);
@@ -710,6 +726,11 @@
     }
     await refreshUndo();
     showApplyBanner(r, failed, items.length);
+    if ($('#tab-path').classList.contains('active')) {
+      if (failed.length) toast(failed.map(f => f.errors.join('; ')).join('\n'), 'error');
+      else toast(jobs[0].to === 'off' ? 'Removed from PATH. Windows that are already open keep the old PATH.' : 'Added to PATH. Open a new command prompt or terminal window to use it.');
+      loadPath(false);
+    }
     if ($('#tab-folders').classList.contains('active')) {
       // The result banner lives on the Library tab, so say it here too.
       if (failed.length) toast(failed.map(f => `${f.item ? f.item.name : '?'}: ${f.errors.join('; ')}`).join('\n'), 'error');
@@ -799,6 +820,7 @@
     const inProfiles = state.config.profiles.filter(p => p.items.includes(id)).map(p => p.name);
     const body = `<p>Delete <b>${esc(it.name)}</b> from the library?</p>` +
       (inProfiles.length ? `<p class="muted">It is also removed from: ${inProfiles.map(esc).join(', ')}.</p>` : '') +
+      (isPathItem(it) && state.undoIds.has(id) ? '<p class="muted">Its folder stays in PATH on this PC. To take it out, turn the item Off first, or use Remove on the PATH tab.</p>' : '') +
       '<p class="muted">This does not change the registry on this PC. Undo data already saved on this PC is kept.</p>';
     if (!(await confirmDialog('Delete item', body, 'Delete', true))) return;
     state.config.items = state.config.items.filter(i => i.id !== id);
@@ -807,6 +829,7 @@
     delete state.status[id];
     await saveConfig();
     renderLibrary();
+    if ($('#tab-path').classList.contains('active')) renderPath();
   }
 
   // ------------------------------------------------------------------ item editor
@@ -1413,6 +1436,127 @@
     renderFolders();
   }
 
+  // ------------------------------------------------------------------ PATH
+  // Each folder is a library item (type 'path'): On = add it at the end of PATH, Off = take out the entry
+  // this app added. The rest of PATH is only listed, never edited.
+  const pathOp = it => it.ops.find(isPath);
+
+  function newPathItem(plan) {
+    const what = plan.program ? plan.program.replace(/\.[^.]+$/, '') : plan.dir.split('\\').filter(Boolean).pop();
+    const op = mode => ({ action: 'path', mode, scope: plan.scope, dir: plan.template });
+    const sys = plan.scope === 'machine';
+    return {
+      id: newItemId(), type: 'path', name: 'Add ' + what + ' to PATH' + (sys ? ' (System)' : ''), category: 'Command-line PATH', requires: 'none',
+      notes: 'Runs programs in ' + plan.template + ' from any command prompt.',
+      details: {
+        does: 'Adds ' + plan.template + ' at the end of the ' + scopeLabel(plan.scope) + ', so programs in it can be run by name' + (sys ? ' by every user of the PC.' : '.'),
+        on: 'The folder is in PATH.',
+        off: 'The folder is taken out of PATH, but only if this app added it on this PC.',
+        default: 'Not in PATH.',
+        works: 'Windows 10 and 11.',
+        effects: 'Windows that are already open keep the old PATH. If a folder earlier in PATH has a program with the same name, Windows runs that one. The folder must exist on the PC.'
+      },
+      ops: [op('add')], offOps: [op('remove')]
+    };
+  }
+
+  async function loadPath(recheck) {
+    try { state.path = await api('GET', '/api/path'); } catch (e) { toast(e.message, 'error'); return; }
+    const items = state.config.items.filter(isPathItem);
+    if (recheck && items.length) { try { await checkStatus(items, true); } catch (e) { toast(e.message, 'error'); } }
+    renderPath();
+  }
+
+  function renderPath() {
+    const box = $('#pathView');
+    const p = state.path;
+    if (!p) { box.innerHTML = '<div class="empty">Reading PATH on this PC...</div>'; return; }
+    const items = state.config.items.filter(i => i.type === 'path').sort((a, b) => a.name.localeCompare(b.name));
+    let h = '';
+    if (items.length) {
+      h += '<table class="items paths"><colgroup><col class="c-pname"><col><col class="c-pscope"><col class="c-st"><col class="c-pact"></colgroup><thead><tr><th>In your library</th><th>Folder</th><th>PATH</th><th>Status</th><th></th></tr></thead><tbody>';
+      for (const it of items) {
+        const st = state.status[it.id];
+        const op = pathOp(it);
+        const s0 = st && st.ops && st.ops[0];
+        const cur = s0 && s0.current;
+        const note = s0 && s0.status === 'error' ? s0.message : cur && !cur.folderExists ? 'This folder was not found on this PC.' : '';
+        h += '<tr class="item"><td class="name">' + esc(it.name) + '</td><td class="mono small">' + esc(op.dir) +
+          (cur && cur.target && cur.target !== op.dir ? '<div class="muted">&rarr; ' + esc(cur.target) + '</div>' : '') + (note ? '<div class="bad-text">' + esc(note) + '</div>' : '') + '</td>' +
+          '<td class="meta">' + (op.scope === 'machine' ? 'System' : 'User') + '</td><td>' + statusPill(st) + '</td>' +
+          '<td class="actions">' + toggleHtml(it, st) + '<button class="small ghost danger" data-del="' + esc(it.id) + '">Delete</button></td></tr>';
+      }
+      h += '</tbody></table>';
+    }
+    h += '<h3 class="fphead">PATH on this PC <span class="muted small">- read-only. Windows looks in the System folders first, then the User folders, and runs the first match.</span></h3>';
+    for (const s of ['machine', 'user']) {
+      const x = p[s];
+      const flagged = x.entries.filter(e => !e.exists || e.duplicateOf).length;
+      h += '<table class="items paths"><colgroup><col><col class="c-pflag"></colgroup><thead><tr><th>' + esc(x.label) + '<span class="count">' + x.entries.length + (flagged ? ', ' + flagged + ' flagged' : '') + '</span></th><th></th></tr></thead><tbody>';
+      if (x.error) h += '<tr><td colspan="2" class="bad-text">' + esc(x.error) + '</td></tr>';
+      else if (!x.entries.length) h += '<tr><td colspan="2" class="muted">Empty</td></tr>';
+      for (const e of x.entries) {
+        const tags = [];
+        if (e.itemId) tags.push('<span class="tag undo">added by this app</span>');
+        if (!e.full) tags.push('<span class="tag">empty entry</span>');
+        else if (!e.exists) tags.push('<span class="tag warn">folder not found</span>');
+        if (e.duplicateOf) tags.push('<span class="tag warn">duplicate</span>');
+        if (e.itemId && !itemById(e.itemId)) tags.push('<button class="small" data-prm="' + esc(e.itemId) + '">Remove</button>');
+        h += '<tr><td class="mono small">' + esc(e.raw) + (e.full && e.full !== e.raw.replace(/\\$/, '') ? '<div class="muted">&rarr; ' + esc(e.full) + '</div>' : '') + '</td><td>' + tags.join(' ') + '</td></tr>';
+      }
+      h += '</tbody></table>';
+    }
+    h += '<p class="muted small">Flags are for information: a missing folder may be on a drive that is not connected. To edit entries this app did not add, search Windows for <b>Edit the system environment variables</b>.</p>';
+    box.innerHTML = h;
+  }
+
+  async function addToPath() {
+    const path = $('#paPath').value.trim();
+    const scope = $('#paScope').value;
+    if (!path) { toast('Enter a folder or program, or click Browse.', 'error'); return; }
+    if (scope === 'machine' && !state.info.isAdmin) { toast('Changing the System PATH needs administrator rights. Restart the app with Start.cmd and approve the prompt, or use the User PATH.', 'error'); return; }
+    const plan = await busy('Checking the folder...', () => api('POST', '/api/path/plan', { path, scope }));
+    if (!plan) return;
+    if (plan.error) { toast(plan.error, 'error'); return; }
+    if (plan.already) { toast(plan.dir + ' is already in the ' + scopeLabel(plan.already) + '. Nothing to add.'); return; }
+    const progs = plan.programs;
+    let body = '<p>Add this folder at the end of the <b>' + esc(scopeLabel(scope)) + '</b> on <b>' + esc(state.info.machine) + '</b>?</p><p class="mono">' + esc(plan.dir) + '</p>';
+    if (progs.length) body += '<p class="muted">Programs in it: ' + progs.slice(0, 8).map(esc).join(', ') + (progs.length > 8 ? ' and ' + (progs.length - 8) + ' more' : '') + '</p>';
+    for (const w of plan.warnings) body += '<div class="banner warn">' + esc(w) + '</div>';
+    if (plan.conflicts.length) {
+      body += '<div class="banner warn"><div><b>The same program name is already in PATH.</b><ul>' + plan.conflicts.slice(0, 8).map(c => '<li>' + esc(c.program) + ': ' +
+        (c.wins === 'new' ? 'the one in this folder would run instead of ' : 'Windows will keep running ') + '<code>' + esc(c.other) + '</code></li>').join('') +
+        (plan.conflicts.length > 8 ? '<li>...and ' + (plan.conflicts.length - 8) + ' more</li>' : '') + '</ul></div></div>';
+    }
+    body += '<p class="muted">It is also saved to your library, so you can turn it on from your other PCs.</p>';
+    if (!(await confirmDialog('Add to PATH', body, 'Add to PATH'))) return;
+    const sig = it => { const o = pathOp(it); return o.scope + '|' + o.dir.toLowerCase(); };
+    const want = scope + '|' + plan.template.toLowerCase();
+    let it = state.config.items.find(i => i.type === 'path' && sig(i) === want);
+    if (!it) {
+      it = newPathItem(plan);
+      state.config.items.push(it);
+      await saveConfig();
+    }
+    $('#paPath').value = '';
+    await runApply([{ item: it, to: 'on' }], false, 0);
+  }
+
+  async function browsePath() {
+    const r = await busy('Choose a program in the Windows file picker...', () => api('POST', '/api/path/browse'));
+    if (r && r.path) { $('#paPath').value = r.path; $('#btnPaAdd').focus(); }
+  }
+
+  // An entry this app added whose library item has been deleted: remove it using its undo record.
+  async function removePathEntry(id) {
+    const r = await busy('Removing from PATH...', () => api('POST', '/api/undo', { ids: [id], items: [] }));
+    if (!r) return;
+    const bad = r.results.filter(x => !x.ok);
+    toast(bad.length ? bad[0].errors.join('; ') : 'Removed from PATH.', bad.length ? 'error' : '');
+    await refreshUndo();
+    loadPath(false);
+  }
+
   // ------------------------------------------------------------------ logs
   async function loadLogs() {
     let r;
@@ -1505,7 +1649,7 @@
         renderLibrary();
       } else if (b.dataset.edit) {
         const it = itemById(b.dataset.edit);
-        if (isFolderItem(it)) showTab('folders'); else openEditor(it, false);
+        if (isFolderItem(it)) showTab('folders'); else if (isPathItem(it)) showTab('path'); else openEditor(it, false);
       } else if (b.dataset.del) {
         deleteItem(b.dataset.del);
       } else if (b.dataset.turn) {
@@ -1729,6 +1873,18 @@
     $('#folderView').addEventListener('keydown', e => {
       if (e.key === 'Enter' && e.target.id === 'fdRoot') $('#fdRootSave').click();
       else if (e.key === 'Enter' && e.target.dataset.fpath) e.target.blur();
+    });
+
+    // PATH
+    $('#btnPaAdd').addEventListener('click', addToPath);
+    $('#btnPaBrowse').addEventListener('click', browsePath);
+    $('#paPath').addEventListener('keydown', e => { if (e.key === 'Enter') addToPath(); });
+    $('#pathView').addEventListener('click', e => {
+      const b = e.target.closest('button');
+      if (!b) return;
+      if (b.dataset.turn) turnItem(b.dataset.id, b.dataset.turn);
+      else if (b.dataset.del) deleteItem(b.dataset.del);
+      else if (b.dataset.prm) removePathEntry(b.dataset.prm);
     });
 
     // logs

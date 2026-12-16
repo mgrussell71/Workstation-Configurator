@@ -17,7 +17,7 @@ param(
     [string]$UserName,
     # Set by /api/restart: the old server's process id. Wait for it to exit before listening on the same port.
     [int]$WaitForPid = 0,
-    # Tests only: read and write folder locations under this HKCU key instead of the real Explorer keys.
+    # Tests only: read and write folder locations and PATH under this HKCU key instead of the real keys.
     [string]$TestFolderKey
 )
 
@@ -28,11 +28,13 @@ $AppRoot = Split-Path $AppDir -Parent
 . (Join-Path $AppDir 'lib\RegistryEngine.ps1')
 . (Join-Path $AppDir 'lib\PowerEngine.ps1')
 . (Join-Path $AppDir 'lib\FolderEngine.ps1')
+. (Join-Path $AppDir 'lib\PathEngine.ps1')
 . (Join-Path $AppDir 'lib\Updater.ps1')
 if ($TestFolderKey) {
     if ($TestFolderKey -notmatch '^HKCU\\Software\\WorkstationConfiguratorTest(\\|$)') { throw '-TestFolderKey must be under HKCU\Software\WorkstationConfiguratorTest.' }
     $script:WcUsfKey = "$TestFolderKey\User Shell Folders"
     $script:WcSfKey = "$TestFolderKey\Shell Folders"
+    $script:WcPathKeys = @{ user = "$TestFolderKey\User Environment"; machine = "$TestFolderKey\System Environment" }
 }
 
 $ConfigDir = Get-WcConfigDir -AppRoot $AppRoot -Override $ConfigDir
@@ -66,7 +68,7 @@ $script:Running = $true
 $script:LastSeen = Get-Date
 $ReqRank = @{ none = 0; explorer = 1; signout = 2; reboot = 3 }
 # Item types this server can check and apply. Ops are dispatched by their action, so one item may mix them.
-$ItemTypes = @('registry', 'power', 'folder')
+$ItemTypes = @('registry', 'power', 'folder', 'path')
 
 # ---------------------------------------------------------------- helpers
 
@@ -119,6 +121,7 @@ function Format-WcOp($Op) {
             return "power (active plan) $what $($parts -join ' ')"
         }
         'folder' { return "redirect folder $($Op.folder) -> $($Op.path)" }
+        'path' { return "$($Op.mode) $($Op.dir) ($(if ($Op.scope -eq 'machine') { 'System' } else { 'User' }) PATH)" }
         default { return "$($Op.action) $($Op.path)" }
     }
 }
@@ -247,6 +250,7 @@ function Invoke-WcApply($Items) {
     $results = New-Object System.Collections.Generic.List[object]
     $requires = 'none'
     $foldersChanged = $false
+    $pathChanged = $false
     Sync-WcFolderRoot
     foreach ($item in $Items) {
         $errors = New-Object System.Collections.Generic.List[string]
@@ -260,6 +264,18 @@ function Invoke-WcApply($Items) {
             $errors.Add('This item has no Off (reverse) operations.')
         } else {
             foreach ($top in $ops) {
+                if ($top.action -eq 'path') {
+                    # PATH has its own undo record per folder, so undo never puts back a whole old PATH.
+                    try {
+                        $note = Invoke-WcPathOp $top $item $undo
+                        if ($note -notmatch 'nothing changed$') { $pathChanged = $true }
+                        Write-WcLog $logFile "  OK    [$label] $(Format-WcOp $top): $note"
+                    } catch {
+                        $errors.Add($_.Exception.Message)
+                        Write-WcLog $logFile "  FAIL  [$label] $(Format-WcOp $top): $($_.Exception.Message)"
+                    }
+                    continue
+                }
                 # A folder op first creates the new folder and moves or copies the files (fileAction: move, copy
                 # or leave), then becomes plain registry sets, so undo restores where Windows pointed before.
                 $subOps = @($top)
@@ -306,6 +322,7 @@ function Invoke-WcApply($Items) {
         $results.Add([ordered]@{ id = $item.id; ok = ($errors.Count -eq 0); errors = $errors.ToArray(); status = $st })
     }
     if ($foldersChanged) { Send-WcShellFolderChange }
+    if ($pathChanged) { Send-WcEnvironmentChange }
     Write-WcLog $logFile "Apply finished. Requires: $requires"
     return [ordered]@{ results = $results.ToArray(); requires = $requires; log = (Split-Path $logFile -Leaf) }
 }
@@ -315,6 +332,7 @@ function Invoke-WcUndo($Ids, $Items) {
     $logFile = Join-Path $LogDir ((Get-Date).ToString('yyyyMMdd-HHmmss') + '-undo.log')
     Write-WcLog $logFile "Undo started by $($Identity.Name) on $MachineId"
     $results = New-Object System.Collections.Generic.List[object]
+    $pathChanged = $false
     foreach ($id in $Ids) {
         $mine = @($undo | Where-Object { $_.itemId -eq $id })
         [array]::Reverse($mine)
@@ -323,6 +341,7 @@ function Invoke-WcUndo($Ids, $Items) {
             try {
                 Restore-WcUndoEntry $e $KeysDir
                 [void]$undo.Remove($e)
+                if ($e.type -eq 'path') { $pathChanged = $true }
                 Write-WcLog $logFile "  OK    [$($e.itemName)] restored $($e.path) [$($e.name)]"
             } catch {
                 $errors.Add("$($e.path) [$($e.name)]: $($_.Exception.Message)")
@@ -334,6 +353,7 @@ function Invoke-WcUndo($Ids, $Items) {
         $st = if ($item) { Get-WcItemStatus $item } else { $null }
         $results.Add([ordered]@{ id = $id; ok = ($errors.Count -eq 0); restored = $mine.Count; errors = $errors.ToArray(); status = $st })
     }
+    if ($pathChanged) { Send-WcEnvironmentChange }
     Write-WcLog $logFile 'Undo finished.'
     return [ordered]@{ results = $results.ToArray(); log = (Split-Path $logFile -Leaf) }
 }
@@ -578,6 +598,9 @@ function Invoke-WcRequest($Ctx) {
                 }
                 Send-WcJson $res 200 @{ results = @($out) }
             }
+            'GET /api/path' { Send-WcJson $res 200 (Get-WcPathInfo (Read-WcUndo)) }
+            'POST /api/path/plan' { Send-WcJson $res 200 (Get-WcPathPlan ([string]$body.path) ([string]$body.scope)) }
+            'POST /api/path/browse' { Send-WcJson $res 200 @{ path = (Select-WcProgram) } }
             'POST /api/status' {
                 Sync-WcFolderRoot
                 $out = @(foreach ($item in $body.items) { Get-WcItemStatus $item })

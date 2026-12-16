@@ -374,6 +374,13 @@
           cur = null;
           continue;
         }
+        if (op.action === 'path') {
+          // A .reg file can only replace the whole PATH, which would lose entries other programs added.
+          lines.push('; PATH folder - not applied by this file. Use Workstation Configurator (PATH tab):');
+          lines.push(';   ' + op.mode + ' ' + op.dir + ' (' + (op.scope === 'machine' ? 'System' : 'User') + ' PATH)');
+          cur = null;
+          continue;
+        }
         if (op.action === 'deleteKey') { lines.push('[-' + longPath(op.path) + ']'); cur = null; continue; }
         const lp = longPath(op.path);
         if (lp !== cur || op.action === 'createKey') { lines.push('[' + lp + ']'); cur = lp; }
