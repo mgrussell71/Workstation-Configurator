@@ -124,6 +124,7 @@
       if (!Array.isArray(it.ops)) it.ops = [];
       if (it.offOps !== undefined && !Array.isArray(it.offOps)) delete it.offOps;
       if (!it.name) it.name = 'Untitled';
+      if (it.details !== undefined && (!it.details || typeof it.details !== 'object' || Array.isArray(it.details))) delete it.details;
     }
     for (const p of out.profiles) {
       if (!p.id) p.id = newProfileId();
@@ -133,6 +134,7 @@
     if (!Array.isArray(out.settings.snapshotRoots)) out.settings.snapshotRoots = DEFAULT_ROOTS.slice();
     if (!Array.isArray(out.settings.snapshotExcludes)) out.settings.snapshotExcludes = DEFAULT_EXCLUDES.slice();
     if (typeof out.settings.folderRoot !== 'string') out.settings.folderRoot = '';
+    if (!Array.isArray(out.settings.categoryOrder)) out.settings.categoryOrder = [];
     return out;
   }
 
@@ -209,7 +211,26 @@
   }
   const powerPair = (ac, dc, units) => `<span class="kind">AC</span> ${fmtPowerVal(ac, units)} &nbsp; <span class="kind">DC</span> ${fmtPowerVal(dc, units)}`;
   const powerName = o => o.label || `${o.subgroup || ''} ${o.setting || ''}`.trim();
-  const categories = () => Array.from(new Set(state.config.items.map(i => i.category || 'Uncategorized'))).sort((a, b) => a.localeCompare(b));
+  // Groups in settings.categoryOrder come first, in that order; any others follow alphabetically.
+  function compareCategories(a, b) {
+    const order = state.config.settings.categoryOrder;
+    const rank = c => { const i = order.indexOf(c); return i < 0 ? order.length : i; };
+    return rank(a) - rank(b) || a.localeCompare(b);
+  }
+  const categories = () => Array.from(new Set(state.config.items.map(i => i.category || 'Uncategorized'))).sort(compareCategories);
+
+  // What an item's details can say, in the order shown. Anything left blank is not shown.
+  const DETAIL_FIELDS = [['does', 'What it does'], ['on', 'On'], ['off', 'Off'], ['default', 'Windows default'], ['works', 'Works on'], ['effects', 'Good to know']];
+  const NEEDS = { none: 'Nothing. It takes effect straight away, or the next time the app or window opens.', explorer: 'Restart Explorer', signout: 'Sign out and back in', reboot: 'Restart the PC' };
+  // Machine-wide keys need admin rights, and so do per-user policies: Windows lets users read those but not change them.
+  const needsAdmin = ops => ops.some(o => /^HK(LM|CR|U\\|CC)/i.test(o.path || '') || /^HKCU\\Software\\(Policies|Microsoft\\Windows\\CurrentVersion\\Policies)(\\|$)/i.test(o.path || ''));
+  function detailsHtml(it) {
+    const d = it.details || {};
+    const rows = DETAIL_FIELDS.filter(([k]) => d[k]).map(([k, label]) => [label, d[k]]);
+    rows.push(['After applying', NEEDS[it.requires || 'none'] || it.requires]);
+    rows.push(['Admin rights', needsAdmin(allOps(it)) ? 'Needed' : 'Not needed']);
+    return '<dl class="details">' + rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('') + '</dl>';
+  }
   const profileById = id => state.config.profiles.find(p => p.id === id);
   const itemById = id => state.config.items.find(i => i.id === id);
 
@@ -450,7 +471,7 @@
     if (state.category) items = items.filter(i => (i.category || 'Uncategorized') === state.category);
     const q = state.search.trim().toLowerCase();
     if (q) {
-      items = items.filter(i => [i.name, i.category, i.notes].concat((i.ops || []).map(o => isFolder(o) ? folderLabel(o.folder) + ' ' + o.path : isPower(o) ? powerName(o) + ' ' + o.subgroup + ' ' + o.setting : o.path + ' ' + (o.name || ''))).join(' ').toLowerCase().includes(q));
+      items = items.filter(i => [i.name, i.category, i.notes].concat(Object.values(i.details || {}), (i.ops || []).map(o => isFolder(o) ? folderLabel(o.folder) + ' ' + o.path : isPower(o) ? powerName(o) + ' ' + o.subgroup + ' ' + o.setting : o.path + ' ' + (o.name || ''))).join(' ').toLowerCase().includes(q));
     }
     return items;
   }
@@ -481,7 +502,7 @@
         groups.get(c).push(it);
       }
       let html = '';
-      for (const c of Array.from(groups.keys()).sort((a, b) => a.localeCompare(b))) {
+      for (const c of Array.from(groups.keys()).sort(compareCategories)) {
         const g = groups.get(c).sort((a, b) => a.name.localeCompare(b.name));
         const all = g.every(i => state.selected.has(i.id));
         html += `<table class="items"><colgroup><col class="c-cb"><col class="c-name"><col class="c-ops"><col class="c-req"><col class="c-st"><col class="c-act"></colgroup><thead><tr><th class="cb"><input type="checkbox" data-cat="${esc(c)}" ${all ? 'checked' : ''} title="Select all in ${esc(c)}"></th><th colspan="5">${esc(c)}<span class="count">${g.length}</span></th></tr></thead><tbody>`;
@@ -502,11 +523,14 @@
     let detail = '';
     if (open) {
       detail = it.notes && it.notes.includes('\n') ? `<div class="notes" style="white-space:pre-wrap;margin-bottom:6px">${esc(it.notes)}</div>` : '';
+      detail += detailsHtml(it);
+      detail += `<details class="regvals"><summary>${it.ops.every(isFolder) ? 'Exact change' : it.ops.every(isPower) ? 'Exact power settings' : 'Exact registry values'}</summary>`;
       if (off) {
         detail += `<h4 class="opshead">On</h4>${opsTableHtml(it.ops, st)}<h4 class="opshead">Off</h4>${opsTableHtml(it.offOps, st && st.offOps ? { ops: st.offOps } : null)}`;
       } else {
         detail += opsTableHtml(it.ops, st) + '<p class="muted small">No Off (reverse) state. Use Edit to add one.</p>';
       }
+      detail += '</details>';
     }
     return `<tr class="item" data-id="${esc(it.id)}">
       <td class="cb"><input type="checkbox" data-sel="${esc(it.id)}" ${state.selected.has(it.id) ? 'checked' : ''}></td>
@@ -787,6 +811,7 @@
     $('#edCategory').value = item.category || '';
     $('#edRequires').innerHTML = requiresOptions(item.requires || 'none');
     $('#edNotes').value = item.notes || '';
+    $('#edDetails').innerHTML = DETAIL_FIELDS.map(([k, label]) => `<label>${esc(label)}<textarea data-detail="${k}" rows="2">${esc((item.details || {})[k] || '')}</textarea></label>`).join('');
     $('#edError').textContent = '';
     renderOpRows(editing.item.ops, 'edOps');
     renderOpRows(editing.item.offOps || [], 'edOffOps');
@@ -940,6 +965,8 @@
     it.category = $('#edCategory').value.trim() || 'Uncategorized';
     it.requires = $('#edRequires').value;
     it.notes = $('#edNotes').value;
+    it.details = {};
+    $$('#edDetails [data-detail]').forEach(t => { if (t.value.trim()) it.details[t.dataset.detail] = t.value.trim(); });
     it.ops = ops;
     if (offOps.length) it.offOps = offOps; else delete it.offOps;
     it.type = itemTypeOf(ops.concat(offOps));
@@ -960,6 +987,7 @@
   function orderItem(it) {
     const o = { id: it.id, type: it.type || 'registry', name: it.name, category: it.category, requires: it.requires || 'none', notes: it.notes || '', ops: it.ops };
     if (it.offOps && it.offOps.length) o.offOps = it.offOps;
+    if (it.details && DETAIL_FIELDS.some(([k]) => it.details[k])) o.details = it.details;
     return o;
   }
 
@@ -1250,7 +1278,7 @@
       <div class="row"><span class="muted">${p.items.length} of ${state.config.items.length} library items included</span><span class="spacer"></span>
       <button class="small" id="pfUse">Show in Library</button><button class="small" id="pfExport">Export .reg</button><button class="small" id="pfDup">Duplicate</button><button class="small ghost danger" id="pfDel">Delete profile</button></div></div>
       <div class="card profitems">`;
-    for (const c of Array.from(groups.keys()).sort((a, b) => a.localeCompare(b))) {
+    for (const c of Array.from(groups.keys()).sort(compareCategories)) {
       const g = groups.get(c).sort((a, b) => a.name.localeCompare(b.name));
       const all = g.every(i => inP.has(i.id));
       h += `<div class="cat"><h4><input type="checkbox" data-pcat="${esc(c)}" ${all ? 'checked' : ''}>${esc(c)}</h4>` +
@@ -1280,11 +1308,17 @@
   function newFolderItem(key) {
     const label = folderLabel(key);
     return {
-      id: 'fld-' + key.toLowerCase(), type: 'folder', name: `Redirect the ${label} folder`, category: 'Folders', requires: 'signout',
-      notes: `Changes where Windows keeps your ${label} folder. On points it at the target set on the Folders tab; ` +
-        `applying asks whether to move, copy or leave the files already there. Off points it back to %USERPROFILE%\\${label}, the Windows default. ` +
-        'Sign out and back in afterwards.' +
-        (THIS_PC_SHORTCUTS.includes(key) ? ` This does not change the ${label} shortcut under This PC; to hide that, use "Remove ${label} from This PC".` : ''),
+      id: 'fld-' + key.toLowerCase(), type: 'folder', name: `Redirect the ${label} folder`, category: 'Folder locations', requires: 'signout',
+      notes: `Changes where Windows keeps your ${label} folder.`,
+      details: {
+        does: `Points ${label} at another place, such as OneDrive or a second drive, for every app that uses it. Set the target on the Folders tab.`,
+        on: `${label} points at the target set on the Folders tab.`,
+        off: `${label} points at %USERPROFILE%\\${label}.`,
+        default: `%USERPROFILE%\\${label}, unless OneDrive backup has moved it.`,
+        works: 'Windows 10 and 11.',
+        effects: 'Applying asks whether to move, copy or leave the files already there, and never overwrites a file. Undo changes the location back but does not move files back.' +
+          (THIS_PC_SHORTCUTS.includes(key) ? ` This does not change whether ${label} is listed under This PC; for that, use "Remove ${label} from This PC".` : '')
+      },
       ops: [{ action: 'folder', folder: key, path: `%ROOT%\\${label}` }],
       offOps: [{ action: 'folder', folder: key, path: `%USERPROFILE%\\${label}` }]
     };
@@ -1352,8 +1386,8 @@
         <td class="actions">${toggleHtml(it, st)}</td></tr>`;
     }
     h += '</tbody></table>';
-    h += '<p class="muted small">On redirects the folder; Off puts it back in the user profile. Applying asks what to do with the files already in the old folder. Signing out and back in makes every app pick up the change. These folders are also in the Library (category Folders), so profiles can include them.</p>' +
-      '<p class="muted small">Redirecting changes where a folder is stored, not what File Explorer shows. To hide the Desktop, Documents, Downloads, Music, Pictures or Videos shortcuts under This PC, use the "Remove ... from This PC" items in the Library (category This PC folders). The two work independently.</p>';
+    h += '<p class="muted small">On redirects the folder; Off puts it back in the user profile. Applying asks what to do with the files already in the old folder. Signing out and back in makes every app pick up the change. These folders are also in the Library (category Folder locations), so profiles can include them.</p>' +
+      '<p class="muted small">Redirecting changes where a folder is stored, not what File Explorer shows. To hide the Desktop, Documents, Downloads, Music, Pictures or Videos shortcuts under This PC, use the "Remove ... from This PC" items in the Library (category File Explorer: This PC shortcuts). The two work independently.</p>';
     box.innerHTML = h;
   }
 

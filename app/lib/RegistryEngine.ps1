@@ -334,6 +334,30 @@ function Remove-WcKeyIfEmpty {
     if ($empty) { (Get-WcBaseKey $Resolved.Hive).DeleteSubKey($Resolved.SubKey, $false) }
 }
 
+# The topmost ancestor of a missing key that is missing too, i.e. the first key that creating it would add.
+function Get-WcFirstMissingKey {
+    param($Resolved)
+    $parts = @([string]$Resolved.SubKey -split '\\')
+    for ($i = 1; $i -le $parts.Count; $i++) {
+        $sub = $parts[0..($i - 1)] -join '\'
+        try { $k = Open-WcKey ([pscustomobject]@{ Hive = $Resolved.Hive; SubKey = $sub }) } catch { continue }
+        if ($null -eq $k) { return $sub }
+        $k.Close()
+    }
+    return $null
+}
+
+# Remove $Resolved and then its parents, up to and including $Top, for as long as they are empty.
+function Remove-WcCreatedKeys {
+    param($Resolved, [string]$Top)
+    $sub = [string]$Resolved.SubKey
+    while ($sub) {
+        Remove-WcKeyIfEmpty ([pscustomobject]@{ Hive = $Resolved.Hive; SubKey = $sub })
+        if (-not $Top -or $sub.Length -le $Top.Length -or $sub -notlike '*\*') { return }
+        $sub = $sub.Substring(0, $sub.LastIndexOf('\'))
+    }
+}
+
 # ---------------------------------------------------------------- undo
 
 function Get-WcOpSignature {
@@ -365,6 +389,7 @@ function New-WcUndoEntry {
             return [ordered]@{
                 sig = $sig; type = 'value'; path = $r.Display; name = [string]$Op.name
                 keyExisted = $st.KeyExists; existed = $st.Exists; kind = $st.Kind; data = $st.Data
+                createdFrom = $(if (-not $st.KeyExists) { Get-WcFirstMissingKey $r })
             }
         }
         'deleteKey' {
@@ -400,7 +425,7 @@ function Restore-WcUndoEntry {
                 Invoke-WcOp ([pscustomobject]@{ action = 'set'; path = $Entry.path; name = $Entry.name; kind = $Entry.kind; data = $Entry.data })
             } else {
                 Invoke-WcOp ([pscustomobject]@{ action = 'deleteValue'; path = $Entry.path; name = $Entry.name })
-                if (-not $Entry.keyExisted) { Remove-WcKeyIfEmpty $r }
+                if (-not $Entry.keyExisted) { Remove-WcCreatedKeys $r ([string]$Entry.createdFrom) }
             }
         }
         'key' {

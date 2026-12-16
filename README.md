@@ -69,7 +69,10 @@ at the same moment, OneDrive will create a conflict copy; pick one and delete th
 
 ## Using it
 
-**Library**: every saved setting ("item"), grouped by category.
+**Library**: every saved setting ("item"), in groups such as *Taskbar* and *File Explorer: view*.
+- Click an item to open its **details**: what it does, what On and Off mean, the Windows default, the versions it
+  works on, things to know, and whether it needs a restart or administrator rights. The exact registry values are
+  in a second drop-down below.
 - Items are **toggles**: each has an **On** state (what the item does) and usually an **Off** state (the reverse,
   normally the Windows default). The **On | Off** switch on a row applies that state straight away.
 - **Check status**: compares each item with this PC, read-only. It also runs by itself when the app opens. Toggles show **On**, **Off** or **Custom**
@@ -102,7 +105,7 @@ Saved Games, Links, Contacts, Searches) to one place, such as a folder in OneDri
 - Targets are worked out on each PC: `%OneDrive%`, `%USERPROFILE%`, `%USERNAME%` and `%MACHINE%` (the PC's
   name) all work. Tick **Per PC** to give a folder its own copy on each PC (`Desktop - OFFICE-PC`); otherwise all
   your PCs share it.
-- Each folder is an On/Off item (category *Folders* in the Library, so profiles can include them): On points
+- Each folder is an On/Off item (category *Folder locations* in the Library, so profiles can include them): On points
   Windows at the target, Off puts the folder back in the user profile.
 - Applying shows how many files are in the old folder and asks, per folder, whether to **move**, **copy** or
   **leave** them. Files are never overwritten: a name that already exists in the new folder stays in the old one.
@@ -123,9 +126,12 @@ can apply On or Off.
   "id": "itm-1a2b3c4d5e",
   "type": "registry",
   "name": "Show file extensions",
-  "category": "File Explorer",
+  "category": "File Explorer: view",
   "requires": "explorer",            // none | explorer | signout | reboot
-  "notes": "",
+  "notes": "",                       // one-line summary shown in the list
+  "details": {                       // optional: the text shown when the item is opened; all fields optional
+    "does": "", "on": "", "off": "", "default": "", "works": "", "effects": ""
+  },
   "ops": [
     { "action": "set", "path": "HKCU\\Software\\...\\Advanced", "name": "HideFileExt", "kind": "DWord", "data": 0 },
     { "action": "deleteValue", "path": "HKCU\\...", "name": "Something" },
@@ -142,6 +148,9 @@ can apply On or Off.
 `kind` / `data`: `String`, `ExpandString` (text, kept unexpanded), `MultiString` (array of text),
 `DWord` (number), `QWord` (number as text), `Binary` / `None` (hex bytes `"01,00,ff"`).
 `name: ""` is the key's (Default) value.
+
+Groups are listed in the order given by `settings.categoryOrder` (an array of category names); any others follow
+alphabetically.
 
 A profile lists its item ids in `items`; ids also listed in `off` are applied in their Off state.
 

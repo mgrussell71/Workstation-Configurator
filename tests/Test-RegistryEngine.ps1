@@ -85,6 +85,18 @@ try {
     Check 'changed value restored' ((Get-WcValueState "$base\Undo" 'Existing').Data -eq 5)
     Check 'created value removed' (-not (Get-WcValueState "$base\Undo" 'Brand').Exists)
     Check 'created leaf key removed' (-not (Get-WcValueState "$base\Undo\Fresh\Deep" 'X').KeyExists)
+    Check 'created parent key removed' ($null -eq (Open-WcKey (Resolve-WcRegPath "$base\Undo\Fresh")))
+    # On creates Parent\Leaf, Off deletes Parent: undo must leave neither key behind, and keep keys that hold something else.
+    $on = Op @{ action = 'set'; path = "$base\Undo\Parent\Leaf"; name = ''; kind = 'String'; data = '' }
+    $off = Op @{ action = 'deleteKey'; path = "$base\Undo\Parent" }
+    $u1 = New-WcUndoEntry $on $keysDir; Invoke-WcOp $on
+    $u2 = New-WcUndoEntry $off $keysDir; Invoke-WcOp $off; Invoke-WcOp $on
+    Restore-WcUndoEntry ([pscustomobject]$u2) $keysDir; Restore-WcUndoEntry ([pscustomobject]$u1) $keysDir
+    Check 'on, off, undo leaves no empty parent' ($null -eq (Open-WcKey (Resolve-WcRegPath "$base\Undo\Parent")))
+    $u3 = New-WcUndoEntry $on $keysDir; Invoke-WcOp $on
+    Invoke-WcOp (Op @{ action = 'set'; path = "$base\Undo\Parent"; name = 'Other'; kind = 'DWord'; data = 1 })
+    Restore-WcUndoEntry ([pscustomobject]$u3) $keysDir
+    Check 'undo keeps a parent that is in use' ((Get-WcValueState "$base\Undo\Parent" 'Other').Exists -and $null -eq (Open-WcKey (Resolve-WcRegPath "$base\Undo\Parent\Leaf")))
     Check 'deleted value restored' ((Get-WcValueState "$base\Kinds" 'Bin').Data -eq '01,02,ff,00')
     Check 'created empty key removed' ($null -eq (Open-WcKey (Resolve-WcRegPath "$base\Undo\EmptyKey")))
 
