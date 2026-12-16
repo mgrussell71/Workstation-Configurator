@@ -33,7 +33,7 @@ The app checks this repository once a day. When there is a new release, a bar ap
 - A zip of the version being replaced is saved in `backups\` first (the newest 5 are kept). To go
   back, quit the app and unzip one over the folder.
 - The app restarts by itself with the new version.
-- Check any time by clicking the version in the footer. Untick **Check for updates automatically**
+- Check any time with **Check for updates** at the top right (or click the version in the footer). Untick **Check for updates automatically**
   there to stop the daily check (this is saved per PC).
 - From a command prompt: `Start.cmd -CheckUpdate` lists what's new; `Start.cmd -Update` installs it.
 - Before anything is replaced, the release is checked: it must be one of the releases GitHub lists

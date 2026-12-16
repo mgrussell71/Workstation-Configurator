@@ -387,8 +387,16 @@
 
   async function checkForUpdate(manual) {
     let u;
+    const btn = $('#btnUpdate');
+    if (manual) { btn.disabled = true; btn.textContent = 'Checking...'; }
     try { u = await api('GET', '/api/update/check?mode=' + (manual ? 'manual' : 'auto')); }
     catch (e) { if (manual) toast('Could not check for updates: ' + e.message, 'error'); return; }
+    finally {
+      const ready = !!(u && u.available);
+      btn.disabled = false;
+      btn.textContent = ready ? 'Update available' : 'Check for updates';
+      btn.className = (ready ? 'primary' : 'ghost') + ' small';
+    }
     const old = $('#updateBanner');
     if (old) old.remove();
     if (u.available && (manual || !u.skipped)) {
@@ -1766,6 +1774,7 @@
         .finally(() => { state.checking = false; updateSummary(); });
     }
     setInterval(() => { if (!serverDown) api('GET', '/api/ping').catch(() => {}); }, 60000);
+    $('#btnUpdate').addEventListener('click', () => checkForUpdate(true));
     checkForUpdate(false);
   }
 
