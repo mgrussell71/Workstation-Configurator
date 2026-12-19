@@ -1,0 +1,183 @@
+/* transfer.js - the export file (a whole library) and how it is read and merged into another one.
+   No page code: works in the browser (window.Transfer) and in Node (module.exports) for tests.
+   File: { format, formatVersion, exportedAt, appVersion, config: { schemaVersion, items, profiles, settings } }.
+   A plain config.json is read too, so a backup copy of a library can be imported as well. */
+(function (root) {
+  'use strict';
+  const FORMAT = 'workstation-configurator';
+  const FORMAT_VERSION = 1;
+  const SCHEMA_VERSION = 1;
+  const KINDS = ['String', 'ExpandString', 'MultiString', 'DWord', 'QWord', 'Binary', 'None'];
+  const REQUIRES = ['none', 'explorer', 'signout', 'reboot'];
+  const FOLDER_KEYS = ['Desktop', 'Documents', 'Downloads', 'Pictures', 'Music', 'Videos', 'Favorites', 'SavedGames', 'Links', 'Contacts', 'Searches'];
+  const clone = v => JSON.parse(JSON.stringify(v));
+  const isObj = v => !!v && typeof v === 'object' && !Array.isArray(v);
+  const text = v => (typeof v === 'string' ? v : typeof v === 'number' ? String(v) : '');
+  const low = v => String(v == null ? '' : v).toLowerCase();
+
+  // ---------------------------------------------------------------- comparing
+  function opSig(o) {
+    if (o.action === 'path') return ['path', o.scope, o.mode, low(o.dir)].join('|');
+    if (o.action === 'folder') return ['folder', low(o.folder), low(o.path)].join('|');
+    if (o.action === 'power') return ['power', low(o.subgroup), low(o.setting), o.ac, o.dc].join('|');
+    return [o.action, low(o.path), low(o.name), o.kind || '', JSON.stringify(o.data == null ? '' : o.data)].join('|');
+  }
+  const sig = ops => (ops || []).map(opSig).sort().join('\n');
+  const fullSig = it => sig(it.ops) + '\n--\n' + sig(it.offOps);
+  // Everything a person can see of an item, whatever the order of its fields.
+  function wordsOf(it) {
+    const d = it.details || {};
+    return JSON.stringify([it.name, it.category || '', it.requires || 'none', it.notes || '', Object.keys(d).filter(k => d[k]).sort().map(k => [k, d[k]])]);
+  }
+  const folderOf = it => { const o = (it.ops || []).find(x => x.action === 'folder'); return o ? low(o.folder) : ''; };
+  const profileSig = p => JSON.stringify([p.name, p.description || '', p.items.slice().sort(), p.off.slice().sort()]);
+
+  // ---------------------------------------------------------------- export
+  // pc (optional): { id, name, states } - adds a profile with what is On and Off on that PC.
+  function pcProfile(config, pc, date) {
+    const on = [], off = [];
+    for (const it of config.items) { const s = pc.states[it.id]; if (s === 'on') on.push(it.id); else if (s === 'off') off.push(it.id); }
+    if (!on.length && !off.length) return null;
+    // The same PC always gives the same id, so importing a newer export updates its profile.
+    let h = 5381; for (const c of String(pc.id)) h = ((h * 33) ^ c.charCodeAt(0)) >>> 0;
+    return { id: 'prf-pc-' + h.toString(16).padStart(8, '0'), name: `As set on ${pc.name}`, description: `What was On and Off on ${pc.name} on ${date}`, items: on.concat(off), off };
+  }
+  function build(config, opt) {
+    const c = clone(config);
+    const at = opt.date || new Date().toISOString();
+    const p = opt.pc && pcProfile(c, opt.pc, opt.day || at.slice(0, 10));
+    if (p) c.profiles = c.profiles.filter(x => x.id !== p.id).concat(p);
+    return { format: FORMAT, formatVersion: FORMAT_VERSION, exportedAt: at, appVersion: opt.appVersion || '', config: c };
+  }
+
+  // ---------------------------------------------------------------- reading a file: nothing in it is trusted
+  function badOp(o) {
+    if (!isObj(o)) return 'an operation is not readable';
+    switch (o.action) {
+      case 'set': case 'deleteValue': case 'deleteKey': case 'createKey':
+        if (typeof o.path !== 'string' || !/^(HK(CU|LM|CR|U|CC)|HKEY_[A-Z_]+)\\./i.test(o.path)) return 'a registry path is not valid';
+        if (o.name != null && typeof o.name !== 'string') return 'a value name is not text';
+        if (o.action === 'set' && !KINDS.includes(o.kind)) return 'a value type is not known';
+        if (o.action === 'set' && (o.kind === 'MultiString' ? !Array.isArray(o.data) : isObj(o.data) || Array.isArray(o.data))) return 'a value has the wrong data';
+        return '';
+      case 'power':
+        if (typeof o.subgroup !== 'string' || typeof o.setting !== 'string') return 'a power setting is not complete';
+        return [o.ac, o.dc].some(v => v != null && v !== '' && !/^\d+$/.test(String(v))) ? 'a power value is not a number' : '';
+      case 'folder':
+        return !FOLDER_KEYS.includes(o.folder) || typeof o.path !== 'string' || !o.path ? 'a folder redirection is not complete' : '';
+      case 'path':
+        return !['add', 'remove'].includes(o.mode) || !['user', 'machine'].includes(o.scope) || typeof o.dir !== 'string' || !o.dir ? 'a PATH entry is not complete' : '';
+      default: return `this version does not know "${text(o.action).slice(0, 40)}"`;
+    }
+  }
+  function cleanItem(raw, newId) {
+    const it = clone(raw);
+    if (typeof it.id !== 'string' || !it.id || it.id.length > 100) it.id = newId('itm-');
+    for (const k of ['name', 'category', 'notes']) if (it[k] !== undefined) it[k] = text(it[k]);
+    if (!it.name) it.name = 'Untitled';
+    if (!REQUIRES.includes(it.requires)) it.requires = 'none';
+    if (isObj(it.details)) { for (const k of Object.keys(it.details)) it.details[k] = text(it.details[k]); } else delete it.details;
+    if (!Array.isArray(it.offOps)) delete it.offOps;
+    const has = a => it.ops.some(o => o.action === a);
+    it.type = has('path') ? 'path' : has('folder') ? 'folder' : has('power') ? 'power' : 'registry';
+    return it;
+  }
+  // Returns { config, exportedAt, skipped: [{ name, why }] } or throws with a message for the person importing.
+  function read(fileText, newId) {
+    let f;
+    try { f = JSON.parse(String(fileText).replace(/^\uFEFF/, '')); } catch (e) { throw new Error('This is not a Workstation Configurator file: it is not readable as JSON.'); }
+    const wrapped = isObj(f) && f.format === FORMAT;
+    if (wrapped && !(f.formatVersion <= FORMAT_VERSION)) throw new Error('This file was made by a newer version of Workstation Configurator. Update this copy first.');
+    const c = wrapped ? f.config : f;
+    if (!isObj(c) || !Array.isArray(c.items) || (!wrapped && !Array.isArray(c.profiles))) throw new Error('This is not a Workstation Configurator file: there is no library in it.');
+    if (c.schemaVersion > SCHEMA_VERSION) throw new Error('This library was made by a newer version of Workstation Configurator. Update this copy first.');
+    const skipped = [], items = [], ids = new Set();
+    for (const raw of c.items) {
+      const name = (isObj(raw) && text(raw.name)) || 'Untitled';
+      if (!isObj(raw) || !Array.isArray(raw.ops)) { skipped.push({ name, why: 'it is not complete' }); continue; }
+      const why = raw.ops.concat(Array.isArray(raw.offOps) ? raw.offOps : []).map(badOp).find(Boolean);
+      if (why) { skipped.push({ name, why }); continue; }
+      const it = cleanItem(raw, newId);
+      if (ids.has(it.id)) { skipped.push({ name, why: 'its id is in the file twice' }); continue; }
+      ids.add(it.id); items.push(it);
+    }
+    const pids = new Set();
+    const profiles = (Array.isArray(c.profiles) ? c.profiles : []).filter(p => isObj(p) && Array.isArray(p.items)).map(p => {
+      const list = [...new Set(p.items)].filter(id => ids.has(id));
+      let id = typeof p.id === 'string' && p.id && p.id.length <= 100 ? p.id : newId('prf-');
+      if (pids.has(id)) id = newId('prf-');
+      pids.add(id);
+      return { id, name: text(p.name) || 'Untitled', description: text(p.description), items: list, off: (Array.isArray(p.off) ? p.off : []).filter(x => list.includes(x)) };
+    });
+    const s = isObj(c.settings) ? clone(c.settings) : {};
+    for (const k of ['snapshotRoots', 'snapshotExcludes', 'categoryOrder']) if (s[k] !== undefined) { if (Array.isArray(s[k])) s[k] = s[k].filter(x => typeof x === 'string'); else delete s[k]; }
+    if (s.folderRoot !== undefined && typeof s.folderRoot !== 'string') delete s.folderRoot;
+    return { config: { schemaVersion: SCHEMA_VERSION, items, profiles, settings: s }, exportedAt: wrapped ? text(f.exportedAt) : '', skipped };
+  }
+
+  // ---------------------------------------------------------------- comparing a file with this library
+  // An item is the same one when it has the same id, redirects the same folder, or does exactly the same.
+  // rows: [{ item, mine, state: 'new' | 'same' | 'differs', values }] - values: what it does differs, not only its text.
+  function compare(mine, file) {
+    const byId = new Map(mine.items.map(i => [i.id, i]));
+    const bySig = new Map(), byFolder = new Map();
+    for (const i of mine.items) { if (i.ops.length && !bySig.has(fullSig(i))) bySig.set(fullSig(i), i); if (folderOf(i) && !byFolder.has(folderOf(i))) byFolder.set(folderOf(i), i); }
+    // Same id first, so that a look-alike cannot take the partner of an item that has its own.
+    const taken = new Set(file.items.filter(i => byId.has(i.id)).map(i => i.id));
+    const rows = file.items.map(item => {
+      let m = byId.get(item.id);
+      if (!m) { m = bySig.get(fullSig(item)) || (folderOf(item) && byFolder.get(folderOf(item))) || null; if (m && taken.has(m.id)) m = null; if (m) taken.add(m.id); }
+      if (!m) return { item, mine: null, state: 'new', values: true };
+      const values = fullSig(m) !== fullSig(item);
+      return { item, mine: m, state: values || wordsOf(m) !== wordsOf(item) ? 'differs' : 'same', values };
+    });
+    const idMap = new Map(rows.map(r => [r.item.id, r.mine ? r.mine.id : r.item.id]));
+    const toMine = p => Object.assign(clone(p), { items: p.items.map(x => idMap.get(x)), off: p.off.map(x => idMap.get(x)) });
+    const profiles = file.profiles.map(p => {
+      const profile = toMine(p), m = mine.profiles.find(x => x.id === p.id) || mine.profiles.find(x => profileSig(x) === profileSig(profile)) || null;
+      return { profile, mine: m, state: !m ? 'new' : profileSig(m) === profileSig(profile) ? 'same' : 'differs' };
+    });
+    const a = text(mine.settings.folderRoot), b = text(file.settings.folderRoot);
+    return { rows, profiles, root: { mine: a, file: b, differs: !!b && low(a) !== low(b) } };
+  }
+
+  // pick: { items: Set of file item ids, profiles: Set of profile ids, root: bool } - what to take from the file.
+  // Items keep the id they have here, because the undo data of each PC goes by it.
+  function merge(mine, cmp, file, pick) {
+    const out = clone(mine);
+    for (const r of cmp.rows) {
+      if (r.state === 'same' || !pick.items.has(r.item.id)) continue;
+      const it = clone(r.item);
+      if (r.mine) { it.id = r.mine.id; out.items[out.items.findIndex(i => i.id === it.id)] = it; } else out.items.push(it);
+    }
+    addProfiles(out, cmp.profiles.filter(r => r.state !== 'same' && pick.profiles.has(r.profile.id)));
+    if (pick.root && cmp.root.file) out.settings.folderRoot = cmp.root.file;
+    const used = new Set(out.items.map(i => i.category).filter(Boolean));
+    const order = Array.isArray(out.settings.categoryOrder) ? out.settings.categoryOrder : [];
+    out.settings.categoryOrder = order.concat((file.settings.categoryOrder || []).filter(x => used.has(x) && !order.includes(x)));
+    return out;
+  }
+  function addProfiles(out, rows) {
+    const have = new Set(out.items.map(i => i.id));
+    for (const r of rows) {
+      const p = clone(r.profile);
+      p.items = p.items.filter(x => have.has(x)); p.off = p.off.filter(x => p.items.includes(x));
+      if (r.mine) { p.id = r.mine.id; out.profiles[out.profiles.findIndex(x => x.id === p.id)] = p; continue; }
+      if (out.profiles.some(x => low(x.name) === low(p.name))) p.name += ' (imported)';
+      out.profiles.push(p);
+    }
+  }
+
+  // The file instead of this library. Items that were here under another id keep that id, for their undo data.
+  function replace(mine, cmp, file) {
+    const out = clone(file);
+    out.items = cmp.rows.map(r => Object.assign(clone(r.item), r.mine ? { id: r.mine.id } : {}));
+    out.profiles = cmp.profiles.map(r => clone(r.profile));
+    out.settings = Object.assign(clone(mine.settings), clone(file.settings));
+    return out;
+  }
+
+  const api = { FORMAT, FORMAT_VERSION, sig, build, read, compare, merge, replace };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else root.Transfer = api;
+})(typeof window !== 'undefined' ? window : globalThis);

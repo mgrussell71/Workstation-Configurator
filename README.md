@@ -9,10 +9,15 @@ Windows PowerShell 5.1 that ships with every Windows 11 install.
 Double-click **`Start.cmd`**.
 
 1. Approve the UAC prompt (one prompt per session).
-2. The app opens in an Edge app window. A minimized "Workstation Configurator server" window
-   sits on the taskbar; closing it (or **Quit** in the app) stops the app. It also stops by itself
-   after 30 minutes with no window open. **Restart app** restarts the server with the same admin rights
-   (no new UAC prompt) and reloads the window, e.g. after updating the app files or editing `config.json` by hand.
+2. The app opens in an Edge app window. That is the only window: the app stops by itself about 10 seconds
+   after you close it (or at once with **Quit**). If you close it while settings are being applied, it asks first,
+   and what is running still finishes and is logged. After a job of more than about 45 seconds, and after a restart,
+   it can take up to two and a half minutes to stop. If the browser crashes, it stops after 30 minutes without use.
+3. **Restart app** restarts the server with the same admin rights (no new UAC prompt) and reloads the window,
+   e.g. after updating the app files or editing `config.json` by hand.
+
+What the server has to say is in **Logs**, under `server`. **Appearance** (top right) sets light, dark or the same as
+Windows, and the colours of each. It is kept for this browser on this PC.
 
 Options (pass to `Start.cmd`):
 
@@ -21,6 +26,7 @@ Options (pass to `Start.cmd`):
 | `-NoElevate` | Don't ask for admin rights. HKCU changes work, HKLM changes fail. |
 | `-BrowserTab` | Open in your default browser as a normal tab instead of an Edge app window. |
 | `-ConfigDir "D:\path"` | Use a different config folder for this run. |
+| `-ShowWindow` | Show the server in a window that stays open, to see why the app does not start. |
 | `-CheckUpdate` | Check GitHub for a newer release, list what's new, and exit (no admin prompt). |
 | `-Update` | Install the newest release, then exit. Close the app first, or click **Restart app** after. |
 
@@ -54,7 +60,7 @@ config\
   starter.json           the starting library shipped with the app
   config.json            your library of settings + profiles (the part you care about)
   config.json.bak        previous version, written on every save
-  machines\<PC>-<id>\    per-PC data: undo.json, key backups, logs\
+  machines\<PC>-<id>\    per-PC data: undo.json, key backups, logs\, library\ (copies made before an import)
 ```
 
 Keep the whole folder in OneDrive/Dropbox and it follows you to every PC.
@@ -130,6 +136,15 @@ Saved Games, Links, Contacts, Searches) to one place, such as a folder in OneDri
 
 **Profiles**: named subsets of the library (e.g. *Work laptop*, *Home desktop*, *VM*). For each toggle a profile
 can apply On or Off.
+
+**Export / Import**: move your whole configuration to another copy of this tool.
+- **Export to a file** saves the whole library (registry and power settings, PATH additions, folder redirections), the profiles and the
+  folder root to one `.json` file. It can also add a profile, *As set on <PC>*, with what is On and Off on this PC now.
+- **Import** shows what is in the file before anything changes. **Add to my library** brings in what is new; where the file and your library
+  differ, yours stays unless you tick it. **Replace my library** makes it a copy of the file.
+- Importing changes only the library. To set up the PC, pick the profile in the Library, then *Select: not yet applied* and *Apply selected*.
+- Your library is copied to `machines\<PC>-<id>\library\` first (the 10 newest are kept). Import such a copy to go back.
+- The file is readable text and can hold your PC's name, folder names and paths. Undo data and logs are not in it.
 
 **Logs**: every apply and undo run on this PC.
 
@@ -210,6 +225,9 @@ powershell -File tests\Test-RegistryEngine.ps1   # sandbox key only: HKCU\Softwa
 powershell -File tests\Test-PowerEngine.ps1      # reads power settings; nudges one value by 1 s, then restores it
 powershell -File tests\Test-FolderEngine.ps1     # scratch key HKCU\Software\WcTest-Folders + temp folders; redirects nothing
 powershell -File tests\Test-PathEngine.ps1       # scratch key HKCU\Software\WcTest-Path + temp folders; the real PATH is not touched
+powershell -File tests\Test-ServerLife.ps1       # starts and stops its own servers (temp library): restart, closing pages, long jobs
+powershell -File tests\Test-Palettes.ps1         # every palette is complete and readable (WCAG AA); reads files only
+node tests\transfer.test.js                      # the export file and the import rules
 node tests\regparse.test.js                      # .reg parser + parse-only pass over "Archive\Tweaks\" if present
 # API test: start a server first, then
 powershell -File app\Server.ps1 -Port 18765 -Token testtoken123 -ConfigDir $env:TEMP\wc-test -TestFolderKey HKCU\Software\WorkstationConfiguratorTest\Folders

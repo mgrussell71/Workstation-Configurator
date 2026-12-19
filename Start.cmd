@@ -1,6 +1,6 @@
 @echo off
 rem Workstation Configurator launcher.
-rem Usage: Start.cmd [-NoElevate] [-BrowserTab] [-ConfigDir "D:\path\to\config"] [-CheckUpdate] [-Update]
+rem Usage: Start.cmd [-NoElevate] [-BrowserTab] [-ConfigDir "D:\path\to\config"] [-ShowWindow] [-CheckUpdate] [-Update]
 setlocal
 set "WC_APPDIR=%~dp0app"
 set "PSEXE=%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe"

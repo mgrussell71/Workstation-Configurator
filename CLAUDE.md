@@ -17,5 +17,24 @@ localhost server) + `app\ui\` (plain HTML/JS, no build step). See README.md for 
 - The updater replaces only `app\`, `Start.cmd`, `README.md`, `LICENSE` and `config\starter.json`.
   Anything per-user or per-PC must live outside those (`config\config.json`, `config\machines\`).
 
+- The export file (`app\ui\transfer.js`) must stay readable by later versions: raise `FORMAT_VERSION` only for a change older copies
+  would get wrong. A new op action or field needs a check in `badOp()`, or imports skip it.
+
+## Server without a window
+- The server runs hidden, often as administrator, so nothing may leave it behind: never wait for input in it, and keep
+  the idle limit. Its messages go through `Write-WcServer` (`logs\server.log`), never with the session token.
+- It stops when its last page says goodbye (`POST /api/page`), never because a page was quiet: browsers put background
+  tabs to sleep. After a long request goodbyes may be lost (Windows drops requests that wait about 2 minutes), so it
+  forgets its pages and lets the open ones speak up (`Reset-WcPages`).
+
+## Look of the page
+- Colours come only from `app\ui\palettes.css` (one palette for light, one for dark); `style.css` has none of its own.
+  Every palette must pass WCAG AA (`tests\Test-Palettes.ps1`).
+- Text has four sizes (`--title`, `--box`, `--body`, `--small`). The accent marks the titles of groups and columns and
+  where you are; a box's title sits on `--change-soft`. A state is always a mark and a word.
+- Filled button (`primary`) = changes this PC or confirms; tinted (`undo`) = takes a change back; outline = neither, and
+  `strong` = the main step of a form.
+
 ## Testing
-Run the tests listed in README.md (registry, power, folder, parser, API, updater) before committing.
+Run the tests listed in README.md (registry, power, folder, path, parser, transfer, API, server life, palettes, updater) before
+committing.

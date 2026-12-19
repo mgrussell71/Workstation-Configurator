@@ -58,8 +58,47 @@
     history.replaceState(null, '', location.pathname);
   }
 
+  // ------------------------------------------------------------------ open pages
+  // The server has no window and stops when its last page closes, so each page says when it opens and closes, and
+  // every minute in between. A reload, or a tab the browser put to sleep and dropped, comes back with a new id and
+  // takes the old one off with 'was'. A duplicated tab inherits the id of a page that is still open; the lock each
+  // page holds on its id tells the two apart.
+  const pageId = Array.from(crypto.getRandomValues(new Uint8Array(8)), b => b.toString(16).padStart(2, '0')).join('');
+  let pageWas = sessionStorage.getItem('wcPage') || '';
+  sessionStorage.setItem('wcPage', pageId);
+  const lockName = id => 'wc-page-' + id;
+  if (navigator.locks) navigator.locks.request(lockName(pageId), () => new Promise(() => {}));
+  // Not through api(): an older server does not know this call, and that is fine.
+  const sayPage = open => fetch('/api/page', { method: 'POST', keepalive: true, headers: { 'X-Token': token, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ id: pageId, was: open ? pageWas : '', open }) }).then(r => { if (r.ok) pageWas = ''; }, () => {});
+  async function startPage() {
+    try {
+      const held = (await navigator.locks.query()).held.map(l => l.name);
+      if (held.includes(lockName(pageWas))) pageWas = '';
+    } catch (e) { /* no locks: send it as it is */ }
+    window.addEventListener('pagehide', () => sayPage(false));
+    window.addEventListener('pageshow', e => { if (e.persisted) sayPage(true); });
+    setInterval(() => { if (!serverDown) sayPage(true); }, 60000);
+    sayPage(true);
+  }
+  // Ask before closing while something is being changed. The server finishes it either way.
+  const CHANGES = ['POST /api/apply', 'POST /api/undo', 'PUT /api/config', 'POST /api/update/apply'];
+  let changing = 0;
+  window.addEventListener('beforeunload', e => { if (changing) e.preventDefault(); });
+
   let serverDown = false;
   async function api(method, path, body) {
+    const change = CHANGES.includes(method + ' ' + path);
+    const began = Date.now();
+    if (change) changing++;
+    try { return await callApi(method, path, body); }
+    finally {
+      if (change) changing--;
+      // After a long job the server asks its pages to speak up (Reset-WcPages).
+      if (Date.now() - began > 30000 && !serverDown) sayPage(true);
+    }
+  }
+  async function callApi(method, path, body) {
     const opt = { method, headers: { 'X-Token': token } };
     if (body !== undefined) {
       opt.headers['Content-Type'] = 'application/json';
@@ -322,7 +361,7 @@
     if (!s) return '';
     const cls = { match: 'ok', differs: 'warn', missing: '', error: 'bad' }[s.status] || '';
     const label = { match: 'Matches', differs: 'Differs', missing: 'Missing', error: 'Error' }[s.status] || s.status;
-    let h = `<span class="dot ${cls}"></span>${esc(label)}`;
+    let h = `<span class="st ${cls}">${esc(label)}</span>`;
     if (s.status !== 'match') {
       if (s.current && s.current.folder) h += `<div class="cur">now: <code>${esc(s.current.path)}</code>${s.status === 'error' ? `<br><span class="muted">${esc(s.message)}</span>` : ''}</div>`;
       else if (s.current && s.current.pathEntry) h += `<div class="cur">${esc(s.message)}</div>`;
@@ -355,7 +394,7 @@
   }
 
   function itemSig(it) {
-    return (it.ops || []).map(o => isPath(o) ? ['path', o.scope, o.mode, String(o.dir).toLowerCase()].join('|') : isFolder(o) ? ['folder', String(o.folder).toLowerCase(), String(o.path).toLowerCase()].join('|') : isPower(o) ? ['power', String(o.subgroup).toLowerCase(), String(o.setting).toLowerCase(), o.ac, o.dc].join('|') : [o.action, String(o.path).toLowerCase(), String(o.name || '').toLowerCase(), o.kind || '', JSON.stringify(o.data == null ? '' : o.data)].join('|')).sort().join('\n');
+    return Transfer.sig(it.ops);
   }
 
   function riskTags(ops) {
@@ -373,9 +412,9 @@
   function renderHeader() {
     const i = state.info;
     $('#machine').innerHTML =
-      `<span class="chip" title="${esc(i.os)}">${esc(i.machine)}</span>` +
-      (i.isAdmin ? '<span class="chip ok">Administrator</span>' : '<span class="chip warn">Not elevated</span>') +
-      `<span class="chip">${esc(i.user)}</span>`;
+      `<span title="The PC you are changing. ${esc(i.os)}"><span class="lb">PC</span>${esc(i.machine)}</span>` +
+      (i.isAdmin ? '<span class="st ok" title="The app can change settings for the whole PC">Administrator</span>' : '<span class="st warn" title="Settings for the whole PC cannot be changed">Not elevated</span>') +
+      `<span title="The Windows account the app runs as"><span class="lb">Running as</span>${esc(i.user)}</span>`;
     const w = [];
     if (!i.isAdmin) w.push('The server is not running as administrator, so changes under HKLM will fail. Restart with Start.cmd and approve the UAC prompt.');
     if (i.hkcuRedirected) w.push(`Running elevated as ${i.user}. HKCU settings are read and written for the signed-in user ${i.interactiveUser}.`);
@@ -389,6 +428,21 @@
       `<button class="link" id="btnCheckUpdate" title="Check for updates">Workstation Configurator ${esc(versionLabel())}</button>` +
       `<span class="sep">|</span>Library: ${esc(i.configDir)}\\config.json<span class="sep">|</span>Undo data and logs for this PC: machines\\${esc(i.stateName || i.machineId)}<span class="sep">|</span>${esc(i.os)}`;
     $('#btnCheckUpdate').addEventListener('click', () => checkForUpdate(true));
+  }
+
+  // ------------------------------------------------------------------ appearance (theme.js, palettes.css)
+  function openLook() {
+    const cap = s => s[0].toUpperCase() + s.slice(1);
+    const radio = (name, value, on) => `<input type="radio" name="${name}" value="${value}" ${on ? 'checked' : ''}>`;
+    const modes = ['system', 'light', 'dark'].map(m => `<label>${radio('theme', m, prefs.get('theme', 'system') === m)}${cap(m)}</label>`).join('');
+    // Each palette drawn small, in its own colours.
+    const pals = mode => `<h3>${cap(mode)} palette</h3><div class="pals" role="radiogroup" aria-label="Palette when ${mode}">` + PALETTES[mode].map(p =>
+      `<label><span class="pv" data-${mode}="${p}" aria-hidden="true"><span><span>Library</span><span class="on">Folders</span><span>PATH</span></span>` +
+      '<span class="box"><span>Dark mode</span><span class="ok">\u2713 On</span><span class="sub">Taskbar</span><span class="go">Apply</span></span></span>' +
+      `<span class="name">${radio(mode + 'Palette', p, p === paletteOf(mode))}${cap(p)}</span></label>`).join('') + '</div>';
+    $('#lookBody').innerHTML = `<div class="modes" role="radiogroup" aria-label="Light or dark">${modes}</div> <span class="muted small">System follows Windows.</span>${pals('light')}${pals('dark')}`;
+    $$('#lookBody input').forEach(x => x.addEventListener('change', () => { prefs.set(x.name, x.value); applyTheme(); }));
+    $('#lookDlg').showModal();
   }
 
   // ------------------------------------------------------------------ updates
@@ -474,6 +528,8 @@
     if (name === 'library') renderLibrary();
     if (name === 'profiles') renderProfiles();
     if (name === 'logs') loadLogs();
+    // The library may have changed since the file was opened.
+    if (name === 'transfer' && state.transfer) { state.transfer.cmp = Transfer.compare(state.config, state.transfer.file.config); renderTransfer(); }
     if (name === 'folders') { renderFolders(); loadFolders(true); }
     if (name === 'path') { renderPath(); loadPath(true); }
     if (name === 'add') renderAddProfileSelect();
@@ -636,17 +692,21 @@
     try {
       text = RegParse.toReg(regItems, `Profile: ${p.name} (${regItems.length} tweaks) - exported ${new Date().toLocaleString()} from Workstation Configurator`);
     } catch (e) { toast('Could not export: ' + e.message, 'error'); return; }
-    const blob = new Blob([RegParse.encodeUtf16(text)], { type: 'application/octet-stream' });
+    const fileName = (p.name.replace(/[\\/:*?"<>|]/g, '').trim() || 'profile') + '.reg';
+    saveFile(fileName, RegParse.encodeUtf16(text));
+    const skipped = items.length - regItems.length;
+    toast(`Exported ${regItems.length} tweak${regItems.length === 1 ? '' : 's'} to ${fileName}` + (skipped ? ` (${skipped} empty skipped)` : '') + '. Import it with a double-click or "reg import".' +
+      (powerCount ? ` A .reg file cannot change power plans, so ${powerCount} power setting${powerCount === 1 ? ' is' : 's are'} written as powercfg commands in comments.` : ''), powerCount ? 'error' : '');
+  }
+
+  function saveFile(name, data) {
     const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = (p.name.replace(/[\\/:*?"<>|]/g, '').trim() || 'profile') + '.reg';
+    a.href = URL.createObjectURL(new Blob([data], { type: 'application/octet-stream' }));
+    a.download = name;
     document.body.appendChild(a);
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-    const skipped = items.length - regItems.length;
-    toast(`Exported ${regItems.length} tweak${regItems.length === 1 ? '' : 's'} to ${a.download}` + (skipped ? ` (${skipped} empty skipped)` : '') + '. Import it with a double-click or "reg import".' +
-      (powerCount ? ` A .reg file cannot change power plans, so ${powerCount} power setting${powerCount === 1 ? ' is' : 's are'} written as powercfg commands in comments.` : ''), powerCount ? 'error' : '');
   }
 
   async function restartExplorer() {
@@ -1058,7 +1118,7 @@
       <label class="grow">Item name<input id="${prefix}Name" value="${esc(name)}"></label>
       <label>Category<input id="${prefix}Cat" list="categoryList" placeholder="Imported"></label>
       <label>After applying, needs<select id="${prefix}Req">${requiresOptions(requires)}</select></label>
-      <label>&nbsp;<button id="${prefix}Add" class="primary" ${count ? '' : 'disabled'}>Add ${count} selected as one item</button></label>
+      <label>&nbsp;<button id="${prefix}Add" class="strong" ${count ? '' : 'disabled'}>Add ${count} selected as one item</button></label>
     </div>`;
   }
 
@@ -1105,7 +1165,7 @@
     const n = c.filter(x => x.include).length;
     h += `<div class="card"><div class="row" style="margin-top:0"><b>${c.length} item${c.length === 1 ? '' : 's'} found</b><span class="spacer"></span>
       <button class="link" id="impAll">select all</button><button class="link" id="impNone">select none</button>
-      <button id="impAdd" class="primary" ${n ? '' : 'disabled'}>Add ${n} selected to library</button></div>
+      <button id="impAdd" class="strong" ${n ? '' : 'disabled'}>Add ${n} selected to library</button></div>
       <table class="cands"><thead><tr><th></th><th>Name</th><th>Category</th><th>Needs</th><th>Operations</th><th>Source</th></tr></thead><tbody>`;
     c.forEach((x, i) => {
       h += `<tr class="${x.dup ? 'dup' : ''}">
@@ -1259,7 +1319,7 @@
         <label class="grow">Item name<input id="pwName" value="${esc(r.settingName || 'Power setting')}"></label>
         <label>Category<input id="pwCat" list="categoryList" value="Power"></label>
         <label>After applying, needs<select id="pwReq">${requiresOptions('none')}</select></label>
-        <label>&nbsp;<button id="pwAdd" class="primary">Add to library</button></label>
+        <label>&nbsp;<button id="pwAdd" class="strong">Add to library</button></label>
       </div>
       <p class="muted">Applies to whichever power plan is active when you apply it, and takes effect straight away. Same as <code>powercfg /setacvalueindex SCHEME_CURRENT ${esc(ids)} &lt;value&gt;</code>.</p>
     </div>`;
@@ -1385,7 +1445,7 @@
     const root = state.config.settings.folderRoot || '';
     let h = `<div class="card">
       <div class="row"><label class="inline grow">Folder root <input id="fdRoot" class="mono grow" spellcheck="false" value="${esc(root)}" placeholder="%OneDrive%\\Data"></label>
-      <button id="fdRootSave" class="primary">Save root</button></div>
+      <button id="fdRootSave" class="strong">Save root</button></div>
       <div class="muted small">${f.rootError ? `<span class="bad-text">${esc(f.rootError)}</span>` : f.rootFull ? `On this PC: <code>${esc(f.rootFull)}</code>` : 'No root set yet.'}
         &nbsp; Profile: <code>${esc(f.profile)}</code>${f.oneDrive ? ` &nbsp; OneDrive: <code>${esc(f.oneDrive)}</code>` : ''}</div>
       <p class="hint">The root and the targets can use <code>%OneDrive%</code>, <code>%USERPROFILE%</code>, <code>%USERNAME%</code> and <code>%MACHINE%</code> (this PC's name). They are worked out on each PC, so the same library works on all your machines. Tick <b>Per PC</b> to give a folder a separate copy on each PC (for example <i>Desktop - ${esc(state.info.machine)}</i>).</p>
@@ -1557,6 +1617,130 @@
     loadPath(false);
   }
 
+  // ------------------------------------------------------------------ export and import of the whole library (transfer.js)
+  const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+  const randId = prefix => prefix + randHex(5);
+  async function exportAll() {
+    const now = new Date(), two = n => String(n).padStart(2, '0');
+    const day = `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`;
+    const opt = { appVersion: versionLabel(), day };
+    if ($('#exPc').checked && state.config.items.length) {
+      const ok = await busy('Checking this PC...', async () => { await checkStatus(state.config.items, true); return true; });
+      if (!ok) return;
+      const states = {};
+      for (const it of state.config.items) { const s = state.status[it.id]; if (s) states[it.id] = s.state || (s.status === 'applied' ? 'on' : ''); }
+      opt.pc = { id: state.info.machineId, name: state.info.machine, states };
+    }
+    const name = `Workstation Configurator ${day}.json`;
+    const out = Transfer.build(state.config, opt);
+    saveFile(name, JSON.stringify(out, null, 2));
+    toast(`Exported ${plural(out.config.items.length, 'item')} and ${plural(out.config.profiles.length, 'profile')} to ${name}, in your Downloads folder unless your browser asked where.`);
+  }
+
+  async function openTransferFile(file) {
+    state.transfer = null;
+    $('#trPreview').innerHTML = '';
+    $('#trInfo').textContent = '';
+    if (!file) return;
+    try {
+      if (file.size > 20 * 1024 * 1024) throw new Error('This file is too large to be a Workstation Configurator library.');
+      const f = Transfer.read(await file.text(), randId);
+      const cmp = Transfer.compare(state.config, f.config);
+      state.transfer = {
+        file: f, cmp, mode: 'add', root: !!cmp.root.file && !cmp.root.mine,
+        // New things are picked. Where both have their own version, yours stays unless you say so.
+        items: new Set(cmp.rows.filter(r => r.state === 'new').map(r => r.item.id)),
+        profiles: new Set(cmp.profiles.filter(r => r.state === 'new' || (r.state === 'differs' && r.profile.id.startsWith('prf-pc-'))).map(r => r.profile.id))
+      };
+      $('#trInfo').textContent = f.exportedAt && !isNaN(new Date(f.exportedAt)) ? 'Exported ' + new Date(f.exportedAt).toLocaleString() : '';
+      renderTransfer();
+    } catch (e) { $('#trPreview').innerHTML = `<div class="banner bad">${esc(e.message)}</div>`; }
+  }
+
+  const kindLabel = it => ({ path: 'PATH', folder: 'Folder', power: 'Power', registry: 'Registry' }[itemTypeOf(it.ops)]);
+  function transferRowHtml(r, picked) {
+    const it = r.item;
+    const both = r.state === 'differs' && r.values;
+    const ops = (label, x) => `<h4 class="opshead">${label}On</h4>${opsTableHtml(x.ops)}` + (hasOff(x) ? `<h4 class="opshead">${label}Off</h4>${opsTableHtml(x.offOps)}` : '');
+    const what = r.state === 'differs' && !r.values ? ' <span class="tag">only the text differs</span>' : '';
+    return `<tr><td class="cb"><input type="checkbox" data-tritem="${esc(it.id)}" ${picked ? 'checked' : ''} aria-label="${esc(it.name)}"></td>
+      <td><details><summary>${esc(it.name)}${what}</summary>${r.mine && r.mine.name !== it.name ? `<div class="notes">Yours is called ${esc(r.mine.name)}</div>` : ''}${both ? ops('Yours: ', r.mine) + ops('File: ', it) : ops('', it)}</details></td>
+      <td>${esc(it.category || 'Uncategorized')}</td><td>${kindLabel(it)} ${riskTags(allOps(it))}</td></tr>`;
+  }
+
+  function renderTransfer() {
+    const t = state.transfer;
+    if (!t) return;
+    const add = t.mode === 'add';
+    const by = s => t.cmp.rows.filter(r => r.state === s);
+    const fresh = by('new'), diff = by('differs'), same = by('same');
+    const radio = (v, label) => `<label><input type="radio" name="trMode" value="${v}" ${t.mode === v ? 'checked' : ''}>${label}</label>`;
+    let h = `<div class="card"><h3>What to do with this file</h3>
+      <div class="modes" role="radiogroup" aria-label="What to do with this file">${radio('add', 'Add to my library')}${radio('replace', 'Replace my library')}</div>
+      <p>${plural(t.file.config.items.length, 'item')} in the file: <b>${fresh.length}</b> new, <b>${diff.length}</b> different from yours, <b>${same.length}</b> the same.</p>`;
+    if (t.file.skipped.length) {
+      h += `<div class="banner warn"><div><b>${plural(t.file.skipped.length, 'item')} cannot be imported:</b><ul>${t.file.skipped.slice(0, 20).map(s => `<li>${esc(s.name)}: ${esc(s.why)}</li>`).join('')}</ul></div></div>`;
+    }
+    if (add) {
+      const table = (title, hint, rows, key) => (rows.length ? `<h3 class="fphead">${title} <span class="muted small">${hint}</span></h3>
+        <div class="trlist" data-key="${key}"><table class="cands"><thead><tr><th class="cb"><input type="checkbox" data-trall="${key}" ${rows.every(r => t.items.has(r.item.id)) ? 'checked' : ''} aria-label="Select all"></th><th>Name</th><th>Category</th><th>Kind</th></tr></thead><tbody>${rows.map(r => transferRowHtml(r, t.items.has(r.item.id))).join('')}</tbody></table></div>` : '');
+      h += table('New', '- will be added', fresh, 'new') + table('Different from yours', '- tick the ones to replace with the version in the file', diff, 'differs');
+      const pr = t.cmp.profiles.filter(r => r.state !== 'same');
+      if (pr.length) {
+        h += '<h3 class="fphead">Profiles</h3>' + pr.map(r => `<label class="inline trline"><input type="checkbox" data-trprof="${esc(r.profile.id)}" ${t.profiles.has(r.profile.id) ? 'checked' : ''}>${esc(r.profile.name)} (${plural(r.profile.items.length, 'item')})${r.state === 'differs' ? ' <span class="tag">replaces yours</span>' : ''}</label>`).join('');
+      }
+      if (t.cmp.root.differs) {
+        h += `<h3 class="fphead">Folder root</h3><label class="inline trline"><input type="checkbox" id="trRoot" ${t.root ? 'checked' : ''}>Use the file's root: <code>${esc(t.cmp.root.file)}</code></label>` +
+          (t.cmp.root.mine ? `<p class="hint">Yours is <code>${esc(t.cmp.root.mine)}</code>. The targets of redirected folders usually start at the root, so changing it changes where they point.</p>` : '');
+      }
+    } else {
+      const matched = new Set(t.cmp.rows.filter(r => r.mine).map(r => r.mine.id));
+      const gone = state.config.items.filter(i => !matched.has(i.id));
+      h += '<p>Your library becomes a copy of the file, with its profiles, folder root and groups.</p>' +
+        (gone.length ? `<div class="banner warn"><div><b>${plural(gone.length, 'item')} in your library ${gone.length === 1 ? 'is' : 'are'} not in the file and will be removed from it:</b> ${gone.slice(0, 12).map(i => esc(i.name)).join(', ')}${gone.length > 12 ? ` and ${gone.length - 12} more` : ''}. Settings already applied on your PCs stay as they are.</div></div>` : '');
+    }
+    const n = t.items.size, m = t.profiles.size;
+    const nothing = add ? !n && !m && !t.root : !t.file.config.items.length;
+    h += `<p class="hint">A copy of your library is saved first, so you can go back. If you share the library between PCs, the import is for all of them.</p>
+      <button id="trGo" class="strong" ${nothing ? 'disabled' : ''}>${add ? (nothing ? 'Nothing to import' : `Import ${[n && plural(n, 'item'), m && plural(m, 'profile'), t.root && 'the folder root'].filter(Boolean).join(', ')}`) : 'Replace my library'}</button></div>`;
+    // Drawn again after every tick: keep what was opened and scrolled.
+    const rowId = d => d.closest('tr').querySelector('input').dataset.tritem;
+    const scroll = {}, open = new Set($$('#trPreview tr details[open]').map(rowId));
+    $$('.trlist').forEach(x => { scroll[x.dataset.key] = x.scrollTop; });
+    $('#trPreview').innerHTML = h;
+    $$('#trPreview tr details').forEach(d => { d.open = open.has(rowId(d)); });
+    $$('.trlist').forEach(x => { x.scrollTop = scroll[x.dataset.key] || 0; });
+  }
+
+  async function runTransfer() {
+    const t = state.transfer;
+    if (!t) return;
+    if (t.mode === 'replace' && !(await confirmDialog('Replace my library', `<p>Replace your whole library (${plural(state.config.items.length, 'item')}) with the ${plural(t.file.config.items.length, 'item')} in the file? A copy of yours is saved first.</p>`, 'Replace', true))) return;
+    const next = normalizeConfig(t.mode === 'replace' ? Transfer.replace(state.config, t.cmp, t.file.config) : Transfer.merge(state.config, t.cmp, t.file.config, t));
+    const copy = await busy('Importing...', async () => {
+      clearTimeout(saveTimer);
+      await saveConfig();   // anything still waiting to be saved belongs in the copy
+      const b = await api('POST', '/api/config/backup');
+      await api('PUT', '/api/config', JSON.stringify(next, null, 2));
+      return b;
+    });
+    if (!copy) return;   // the library on disk and on screen is still the old one
+    state.config = next;
+    state.transfer = null;
+    state.selected.clear();
+    state.status = {};
+    if (!profileById(state.profileId)) state.profileId = '';
+    state.category = '';
+    $('#trFile').value = '';
+    $('#trInfo').textContent = '';
+    const pc = t.cmp.profiles.map(r => r.profile).find(p => p.id.startsWith('prf-pc-') && profileById(p.id) && (t.mode === 'replace' || t.profiles.has(p.id)));
+    $('#trPreview').innerHTML = `<div class="banner ok"><div><b>Imported.</b> Your library has ${plural(next.items.length, 'item')} and ${plural(next.profiles.length, 'profile')}. Nothing on this PC has changed yet.
+      ${copy.file ? `<div class="notes">Your previous library: <code>${esc(copy.file)}</code>. Import that file to go back.</div>` : ''}</div><span class="spacer"></span>
+      <button class="small strong" data-trshow="${pc ? esc(pc.id) : ''}">${pc ? `Show "${esc(pc.name)}"` : 'Show in Library'}</button></div>`;
+    renderLibrary();
+    checkStatus(next.items, true).catch(e => toast('Could not check status: ' + e.message, 'error'));
+  }
+
   // ------------------------------------------------------------------ logs
   async function loadLogs() {
     let r;
@@ -1603,6 +1787,8 @@
     $$('.tabs button').forEach(b => b.addEventListener('click', () => showTab(b.dataset.tab)));
     $$('.subtabs button').forEach(b => b.addEventListener('click', () => showSub(b.dataset.sub)));
 
+    $('#btnLook').addEventListener('click', openLook);
+    $('#lookClose').addEventListener('click', () => $('#lookDlg').close());
     $('#btnRestartApp').addEventListener('click', restartApp);
     $('#btnQuit').addEventListener('click', async () => {
       if (!(await confirmDialog('Quit', '<p>Stop the Workstation Configurator server? Your library is already saved.</p>', 'Quit'))) return;
@@ -1887,6 +2073,27 @@
       else if (b.dataset.prm) removePathEntry(b.dataset.prm);
     });
 
+    // export and import
+    $('#btnExportAll').addEventListener('click', exportAll);
+    $('#trFile').addEventListener('change', e => openTransferFile(e.target.files[0]));
+    $('#trPreview').addEventListener('change', e => {
+      const t = state.transfer, x = e.target;
+      if (!t) return;
+      const flip = (set, id) => (x.checked ? set.add(id) : set.delete(id));
+      if (x.name === 'trMode') t.mode = x.value;
+      else if (x.dataset.tritem) flip(t.items, x.dataset.tritem);
+      else if (x.dataset.trprof) flip(t.profiles, x.dataset.trprof);
+      else if (x.dataset.trall) t.cmp.rows.filter(r => r.state === x.dataset.trall).forEach(r => flip(t.items, r.item.id));
+      else if (x.id === 'trRoot') t.root = x.checked;
+      renderTransfer();
+    });
+    $('#trPreview').addEventListener('click', e => {
+      const b = e.target.closest('button');
+      if (!b) return;
+      if (b.id === 'trGo') runTransfer();
+      else if (b.dataset.trshow !== undefined) { state.profileId = b.dataset.trshow; showTab('library'); }
+    });
+
     // logs
     $('#logList').addEventListener('click', e => {
       const b = e.target.closest('[data-logname]');
@@ -1909,6 +2116,7 @@
       document.body.innerHTML = '<div class="stopped">Open Workstation Configurator with <b>Start.cmd</b>.<br>This page needs the session link that Start.cmd opens.</div>';
       return;
     }
+    startPage();
     try {
       state.info = await api('GET', '/api/info');
       state.config = normalizeConfig(await api('GET', '/api/config'));
@@ -1929,7 +2137,6 @@
         .catch(e => toast('Could not check status: ' + e.message, 'error'))
         .finally(() => { state.checking = false; updateSummary(); });
     }
-    setInterval(() => { if (!serverDown) api('GET', '/api/ping').catch(() => {}); }, 60000);
     $('#btnUpdate').addEventListener('click', () => checkForUpdate(true));
     checkForUpdate(false);
   }

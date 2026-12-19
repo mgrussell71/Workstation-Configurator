@@ -47,6 +47,12 @@ try {
     try { Api PUT '/api/config' '{not json' | Out-Null } catch { $bad = $_.Exception.Response.StatusCode.value__ }
     Check 'invalid config rejected' ($bad -eq 500)
 
+    $null = Api POST '/api/config/backup'
+    $bk = Api POST '/api/config/backup'
+    Check 'library copy made before an import' ((Split-Path $bk.file -Leaf) -match '^config-\d{8}-\d{6}-\d{3}\.json$' -and [IO.File]::ReadAllText($bk.file, [Text.Encoding]::UTF8) -eq $cfg) "$($bk.file)"
+    1..11 | ForEach-Object { $null = Api POST '/api/config/backup' }
+    Check 'only the 10 newest copies are kept' (@(Get-ChildItem (Split-Path $bk.file) -Filter 'config-*.json').Count -eq 10)
+
     $s = Api POST '/api/status' @{ items = @($item) }
     Check 'status notApplied before' ($s.results[0].status -eq 'notApplied') ($s | ConvertTo-Json -Depth 9 -Compress)
     $a = Api POST '/api/apply' @{ items = @($item) }

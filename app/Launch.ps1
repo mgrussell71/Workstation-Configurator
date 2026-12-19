@@ -3,7 +3,7 @@
     Workstation Configurator launcher (runs un-elevated).
 .DESCRIPTION
     Picks a free localhost port and a random session token, starts Server.ps1 elevated
-    (one UAC prompt), waits for it, then opens the UI in an Edge app window from this
+    (one UAC prompt, no window), waits for it, then opens the UI in an Edge app window from this
     un-elevated process so the browser never runs as administrator.
     Windows PowerShell 5.1 compatible. Keep this file ASCII-only.
 .PARAMETER ConfigDir
@@ -14,6 +14,8 @@
     Open in the default browser as a normal tab instead of an Edge app window.
 .PARAMETER NoBrowser
     Start the server and print the link instead of opening a browser.
+.PARAMETER ShowWindow
+    Start the server in a window that stays open, to see why it does not start.
 .PARAMETER CheckUpdate
     Check GitHub for a newer release, list what is new, and exit (no server, no admin prompt).
 .PARAMETER Update
@@ -24,6 +26,7 @@ param(
     [switch]$NoElevate,
     [switch]$BrowserTab,
     [switch]$NoBrowser,
+    [switch]$ShowWindow,
     [switch]$CheckUpdate,
     [switch]$Update,
     [int]$IdleMinutes = 30
@@ -55,15 +58,18 @@ if ($ConfigDir -match '%') {
 
 if ($CheckUpdate -or $Update) { & (Join-Path $AppDir 'lib\UpdateCli.ps1') -ConfigDir $ConfigDir -Install:$Update; exit $LASTEXITCODE }
 
+# Nothing shows that a server without a window is still running, so it always has an idle limit.
+if ($IdleMinutes -lt 1) { $IdleMinutes = 30 }
 $psExe = Join-Path $PSHOME 'powershell.exe'
 $argList = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$AppDir\Server.ps1`"",
     '-Port', $port, '-Token', $token, '-IdleMinutes', $IdleMinutes,
     '-ConfigDir', "`"$($ConfigDir.TrimEnd('\'))`"")
+if ($ShowWindow) { $argList = @('-NoExit') + $argList }
 # This launcher runs as the person at the keyboard; tell the (possibly differently-elevated) server who that is.
 $me = [Security.Principal.WindowsIdentity]::GetCurrent()
 $argList += @('-UserSid', $me.User.Value, '-UserName', "`"$($me.Name)`"")
 
-$start = @{ FilePath = $psExe; ArgumentList = $argList; PassThru = $true; WindowStyle = 'Minimized' }
+$start = @{ FilePath = $psExe; ArgumentList = $argList; PassThru = $true; WindowStyle = $(if ($ShowWindow) { 'Normal' } else { 'Hidden' }) }
 $elevating = -not (Test-WcIsAdmin) -and -not $NoElevate
 if ($elevating) { $start['Verb'] = 'RunAs' }
 
@@ -89,7 +95,7 @@ while ((Get-Date) -lt $deadline) {
     } catch { Start-Sleep -Milliseconds 300 }
 }
 if (-not $ready) {
-    Write-Host 'The server did not start. Check its window for errors.' -ForegroundColor Red
+    Write-Host 'The server did not start. To see why, run:  Start.cmd -ShowWindow' -ForegroundColor Red
     exit 1
 }
 
@@ -108,4 +114,4 @@ if ($edge -and -not $BrowserTab) {
 } else {
     Start-Process $url
 }
-Write-Host "Opened http://localhost:$port/ (server window is minimized on the taskbar)."
+Write-Host "Opened http://localhost:$port/ The app stops by itself when you close its window."

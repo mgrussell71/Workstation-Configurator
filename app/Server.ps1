@@ -2,7 +2,9 @@
 .SYNOPSIS
     Workstation Configurator - local API and UI server.
 .DESCRIPTION
-    Started by Launch.ps1 (normally elevated). Serves the HTML UI and a JSON API on
+    Started by Launch.ps1 (normally elevated), without a window: it stops when its last page closes, with
+    Quit, or after IdleMinutes without use. So it must never wait for input here, and what it has to say goes
+    to logs\server.log in this PC's folder (Write-WcServer). Serves the HTML UI and a JSON API on
     http://localhost:<Port>/ only. Every /api/ call must carry the X-Token header.
     Windows PowerShell 5.1 compatible. Keep this file ASCII-only.
 #>
@@ -17,6 +19,12 @@ param(
     [string]$UserName,
     # Set by /api/restart: the old server's process id. Wait for it to exit before listening on the same port.
     [int]$WaitForPid = 0,
+    # Stop this long after the last open page closed. 0: don't (tests).
+    [int]$CloseSeconds = 10,
+    # After a request longer than this, goodbyes may be lost: Windows drops requests that wait too long (about 2 minutes).
+    [int]$LongSeconds = 45,
+    # Then, and after a restart, open pages have this long to say they are still there. Pages speak every minute.
+    [int]$ConfirmSeconds = 150,
     # Tests only: read and write folder locations and PATH under this HKCU key instead of the real keys.
     [string]$TestFolderKey
 )
@@ -66,6 +74,9 @@ if ($Interactive -and $Interactive.Sid -ne $Identity.User.Value) {
 $script:SnapBefore = $null
 $script:Running = $true
 $script:LastSeen = Get-Date
+$script:Pages = @{}            # the open pages, by the id each gives itself
+$script:StopAt = $null         # when to stop, unless a page opens or speaks first
+$script:ConfirmUntil = $null   # until then a page may be open that is not in Pages
 $ReqRank = @{ none = 0; explorer = 1; signout = 2; reboot = 3 }
 # Item types this server can check and apply. Ops are dispatched by their action, so one item may mix them.
 $ItemTypes = @('registry', 'power', 'folder', 'path')
@@ -90,6 +101,40 @@ function Write-WcLog([string]$File, [string]$Line) {
     if (-not (Test-Path -LiteralPath $LogDir)) { New-Item -ItemType Directory -Path $LogDir -Force | Out-Null }
     $stamp = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss')
     [IO.File]::AppendAllText($File, "$stamp  $Line`r`n", (New-Object Text.UTF8Encoding $false))
+}
+
+# The server has no window, so its messages go to a small log too. Never pass it the session token.
+function Write-WcServer([string]$Text, [string]$Color = 'Gray') {
+    Write-Host $Text -ForegroundColor $Color
+    try {
+        $file = Join-Path $LogDir 'server.log'
+        if ((Test-Path -LiteralPath $file) -and (Get-Item -LiteralPath $file).Length -gt 200KB) { Remove-Item -LiteralPath $file -Force }
+        Write-WcLog $file $Text
+    } catch { }
+}
+
+# ---------------------------------------------------------------- open pages
+
+# A page says when it opens, every minute while open, and when it closes. was: the id it had before a reload, or
+# before the browser dropped its sleeping tab without a word. Only an explicit goodbye (or losing track, see
+# Reset-WcPages) leads to a stop, never silence: browsers put background tabs to sleep.
+function Set-WcPage([string]$Id, [string]$Was, [bool]$Open) {
+    if ($Id -notmatch '^[0-9a-f]{16}$') { return }
+    if ($Was) { $script:Pages.Remove($Was) }
+    if ($Open) { $script:Pages[$Id] = $true; $script:StopAt = $null; return }
+    $script:Pages.Remove($Id)
+    if ($script:Pages.Count -or $CloseSeconds -le 0) { return }
+    $at = (Get-Date).AddSeconds($CloseSeconds)
+    if ($script:ConfirmUntil -and $script:ConfirmUntil -gt $at) { $at = $script:ConfirmUntil }
+    $script:StopAt = $at
+}
+
+# Pages may have closed unheard: forget them and let the ones still open say so.
+function Reset-WcPages {
+    if ($CloseSeconds -le 0) { return }
+    $script:Pages.Clear()
+    $script:ConfirmUntil = (Get-Date).AddSeconds($ConfirmSeconds)
+    $script:StopAt = $script:ConfirmUntil
 }
 
 function Read-WcUndo {
@@ -520,15 +565,29 @@ function Restart-WcExplorer {
 function Start-WcRestart {
     $q = { param($s) '"' + ([string]$s).TrimEnd('\') + '"' }
     $argList = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (& $q (Join-Path $AppDir 'Server.ps1')),
-        '-Port', $Port, '-Token', $Token, '-IdleMinutes', $IdleMinutes, '-ConfigDir', (& $q $ConfigDir), '-WaitForPid', $PID)
+        '-Port', $Port, '-Token', $Token, '-IdleMinutes', $IdleMinutes, '-ConfigDir', (& $q $ConfigDir), '-WaitForPid', $PID,
+        '-CloseSeconds', $CloseSeconds, '-LongSeconds', $LongSeconds, '-ConfirmSeconds', $ConfirmSeconds)
+    if ($TestFolderKey) { $argList += @('-TestFolderKey', (& $q $TestFolderKey)) }
     if ($UserSid) { $argList += @('-UserSid', $UserSid, '-UserName', (& $q $UserName)) }
-    Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -ArgumentList $argList -WindowStyle Minimized | Out-Null
+    Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -ArgumentList $argList -WindowStyle Hidden | Out-Null
+    Write-WcServer 'Restarting.'
     $script:Running = $false
+}
+
+# Before an import changes the library: keep a copy in this PC's folder (the 10 newest). Importing one puts it back.
+function Backup-WcLibrary {
+    if (-not (Test-Path -LiteralPath $ConfigFile)) { return [ordered]@{ file = $null } }
+    $dir = Join-Path $StateDir 'library'
+    if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+    $file = Join-Path $dir "config-$((Get-Date).ToString('yyyyMMdd-HHmmss-fff')).json"
+    Copy-Item -LiteralPath $ConfigFile -Destination $file
+    Get-ChildItem -LiteralPath $dir -Filter 'config-*.json' | Sort-Object Name -Descending | Select-Object -Skip 10 | Remove-Item -Force
+    return [ordered]@{ file = $file }
 }
 
 function Get-WcLogs {
     if (-not (Test-Path -LiteralPath $LogDir)) { return [ordered]@{ logs = @() } }
-    $logs = @(Get-ChildItem -LiteralPath $LogDir -Filter '*.log' | Sort-Object Name -Descending | ForEach-Object {
+    $logs = @(Get-ChildItem -LiteralPath $LogDir -Filter '*.log' | Sort-Object @{ Expression = { $_.Name -eq 'server.log' } }, @{ Expression = 'Name'; Descending = $true } | ForEach-Object {
         [ordered]@{ name = $_.Name; size = $_.Length; time = $_.LastWriteTime.ToString('o') }
     })
     return [ordered]@{ logs = $logs }
@@ -576,7 +635,8 @@ function Invoke-WcRequest($Ctx) {
 
         $route = "$($req.HttpMethod) $path"
         switch ($route) {
-            'GET /api/ping' { Send-WcJson $res 200 @{ ok = $true } }
+            'GET /api/ping' { Send-WcJson $res 200 @{ ok = $true; pid = $PID; pages = $script:Pages.Count } }
+            'POST /api/page' { Set-WcPage ([string]$body.id) ([string]$body.was) ([bool]$body.open); Send-WcJson $res 200 @{ ok = $true } }
             'GET /api/info' { Send-WcJson $res 200 (Get-WcInfo) }
             'GET /api/config' {
                 $json = if (Test-Path -LiteralPath $ConfigFile) { Read-WcTextFile $ConfigFile } else { '{"schemaVersion":1,"items":[],"profiles":[]}' }
@@ -587,6 +647,7 @@ function Invoke-WcRequest($Ctx) {
                 Write-WcTextFile -Path $ConfigFile -Text $text -Backup
                 Send-WcJson $res 200 @{ ok = $true }
             }
+            'POST /api/config/backup' { Send-WcJson $res 200 (Backup-WcLibrary) }
             'GET /api/folders' { Send-WcJson $res 200 (Get-WcFolderInfo) }
             'POST /api/folders/plan' { Send-WcJson $res 200 (Get-WcFolderPlans @($body.items)) }
             'POST /api/folders/resolve' {
@@ -643,7 +704,7 @@ function Invoke-WcRequest($Ctx) {
             'GET /api/update/check' { Send-WcJson $res 200 (Get-WcUpdateStatus $AppRoot $StateDir ([string]$req.QueryString['mode'])) }
             'POST /api/update/settings' { Send-WcJson $res 200 (Set-WcUpdateSettings $StateDir $body) }
             'POST /api/update/apply' {
-                Write-Host "  Installing update $([string]$body.sha)"
+                Write-WcServer "Installing update $([string]$body.sha)"
                 Send-WcJson $res 200 (Install-WcUpdate $AppRoot $StateDir ([string]$body.sha))
             }
             'POST /api/restart' { Send-WcJson $res 200 @{ ok = $true }; Start-WcRestart }
@@ -651,7 +712,7 @@ function Invoke-WcRequest($Ctx) {
             default { Send-WcJson $res 404 @{ error = "No such endpoint: $route" } }
         }
     } catch {
-        Write-Host "  ERROR $($req.HttpMethod) $($req.Url.AbsolutePath): $($_.Exception.Message)" -ForegroundColor Red
+        Write-WcServer "ERROR $($req.HttpMethod) $($req.Url.AbsolutePath): $($_.Exception.Message)" 'Red'
         try { Send-WcJson $res 500 @{ error = $_.Exception.Message } } catch { }
     } finally {
         try { $res.Close() } catch { }
@@ -661,11 +722,11 @@ function Invoke-WcRequest($Ctx) {
 # ---------------------------------------------------------------- main loop
 
 if ($WaitForPid) {
-    Write-Host 'Restarting: waiting for the previous server to stop...'
-    try { (Get-Process -Id $WaitForPid -ErrorAction Stop).WaitForExit(30000) | Out-Null } catch { }
+    try { (Get-Process -Id $WaitForPid -ErrorAction Stop).WaitForExit(10000) | Out-Null } catch { }
+    Reset-WcPages
 }
 
-try { Update-WcMachineRecord } catch { Write-Host "  Could not update machine.json: $($_.Exception.Message)" -ForegroundColor Yellow }
+try { Update-WcMachineRecord } catch { Write-WcServer "Could not update machine.json: $($_.Exception.Message)" 'Yellow' }
 
 $listener = New-Object System.Net.HttpListener
 $listener.Prefixes.Add("http://localhost:$Port/")
@@ -680,37 +741,49 @@ try {
         }
     }
 } catch {
-    Write-Host "Could not listen on http://localhost:$Port/ : $($_.Exception.Message)" -ForegroundColor Red
-    Read-Host 'Press Enter to close'
+    Write-WcServer "Could not listen on http://localhost:$Port/ : $($_.Exception.Message)" 'Red'
     exit 1
 }
 
-$host.UI.RawUI.WindowTitle = "Workstation Configurator server (port $Port)"
-Write-Host 'Workstation Configurator server'
-Write-Host "  URL      : http://localhost:$Port/"
-Write-Host "  Config   : $ConfigFile"
-Write-Host "  Machine  : $MachineId"
-Write-Host "  Elevated : $IsAdmin"
-if ($script:WcUserSid) { Write-Host "  HKCU     : redirected to $($Interactive.Name) ($($script:WcUserSid))" -ForegroundColor Yellow }
-Write-Host 'Close this window (or use Quit in the app) to stop.'
+try { $host.UI.RawUI.WindowTitle = "Workstation Configurator server (port $Port)" } catch { }
+Write-WcServer "Started on http://localhost:$Port/ (process $PID, administrator: $IsAdmin, library: $ConfigFile)"
+if ($script:WcUserSid) { Write-WcServer "HKCU is redirected to $($Interactive.Name) ($($script:WcUserSid))" 'Yellow' }
 
 try {
+    $tick = Get-Date
     while ($script:Running) {
         $task = $listener.GetContextAsync()
         while (-not $task.AsyncWaitHandle.WaitOne(500)) {
-            if ($IdleMinutes -gt 0 -and ((Get-Date) - $script:LastSeen).TotalMinutes -ge $IdleMinutes) {
-                Write-Host "No activity for $IdleMinutes minutes; stopping."
+            $now = Get-Date
+            # A long gap between two looks at the clock means the PC slept. That is not idle time.
+            $gap = $now - $tick
+            $tick = $now
+            if ($gap.TotalSeconds -gt 20) {
+                $script:LastSeen += $gap
+                if ($script:StopAt) { $script:StopAt += $gap }
+                if ($script:ConfirmUntil) { $script:ConfirmUntil += $gap }
+            }
+            # Only between requests, so an apply that is running always finishes and is logged.
+            if ($IdleMinutes -gt 0 -and ($now - $script:LastSeen).TotalMinutes -ge $IdleMinutes) {
+                Write-WcServer "Nothing used the app for $IdleMinutes minutes: stopping."
+                $script:Running = $false
+                break
+            }
+            if ($script:StopAt -and $now -ge $script:StopAt) {
+                Write-WcServer 'No page is open any more: stopping.'
                 $script:Running = $false
                 break
             }
         }
         if (-not $script:Running) { break }
         $ctx = $task.GetAwaiter().GetResult()
-        $script:LastSeen = Get-Date
+        $began = Get-Date
         Invoke-WcRequest $ctx
+        $tick = $script:LastSeen = Get-Date
+        if (($tick - $began).TotalSeconds -ge $LongSeconds) { Reset-WcPages }
     }
 } finally {
     $listener.Stop()
     $listener.Close()
-    Write-Host 'Server stopped.'
+    Write-WcServer 'Stopped.'
 }

@@ -5,16 +5,19 @@
 <title>Workstation Configurator</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='1' y='1' width='6' height='6' rx='1' fill='%232563eb'/%3E%3Crect x='9' y='1' width='6' height='6' rx='1' fill='%2393c5fd'/%3E%3Crect x='1' y='9' width='6' height='6' rx='1' fill='%2393c5fd'/%3E%3Crect x='9' y='9' width='6' height='6' rx='1' fill='%232563eb'/%3E%3C/svg%3E">
+<script src="theme.js"></script>
+<link rel="stylesheet" href="palettes.css">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <header class="topbar">
   <div class="brand">Workstation Configurator</div>
   <div id="machine" class="machine"></div>
+  <button id="btnLook" class="ghost small" title="Light or dark, and the colours of each">Appearance</button>
   <button id="btnUpdate" class="ghost small" title="Look for a newer version on GitHub, see what's new and install it">Check for updates</button>
   <button id="btnRestartExplorer" class="ghost small" title="Restart Windows Explorer (taskbar, desktop and File Explorer windows)">Restart Explorer</button>
   <button id="btnRestartApp" class="ghost small" title="Restart the configurator: reloads the app and your library, keeps the same window and admin rights">Restart app</button>
-  <button id="btnQuit" class="ghost small" title="Stop the local server">Quit</button>
+  <button id="btnQuit" class="ghost small" title="Stop the app. Closing its window does the same.">Quit</button>
 </header>
 <div id="warnings"></div>
 
@@ -24,6 +27,7 @@
   <button data-tab="folders">Folders</button>
   <button data-tab="path">PATH</button>
   <button data-tab="profiles">Profiles</button>
+  <button data-tab="transfer">Export / Import</button>
   <button data-tab="logs">Logs</button>
 </nav>
 
@@ -39,7 +43,7 @@
       <button id="btnCheck">Check status</button>
       <button id="btnApply" class="primary" title="Apply each checked item: On, or the state the chosen profile sets">Apply selected</button>
       <button id="btnTurnOff" title="Apply the Off (reverse) state of each checked item">Turn off selected</button>
-      <button id="btnUndo">Undo selected</button>
+      <button id="btnUndo" class="undo">Undo selected</button>
       <button id="btnSaveProfile" title="Save the checked tweaks as a profile">Save as profile</button>
       <button id="btnExportProfile" hidden title="Download this profile as a single .reg file">Export profile</button>
     </div>
@@ -89,7 +93,7 @@
           </select>
         </label>
         <label class="inline">Category <input id="impCategory" list="categoryList" placeholder="from file headings, else Imported"></label>
-        <button id="btnParse" class="primary">Preview</button>
+        <button id="btnParse" class="strong">Preview</button>
       </div>
       <div id="impPreview"></div>
     </div>
@@ -98,7 +102,7 @@
       <p class="hint">Browse a key on this PC and capture its current values as a library item.</p>
       <div class="row">
         <input id="readPath" class="grow mono" spellcheck="false" placeholder="HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced">
-        <button id="btnRead" class="primary">Read</button>
+        <button id="btnRead" class="strong">Read</button>
       </div>
       <div id="readResult"></div>
     </div>
@@ -119,7 +123,7 @@
         <button id="btnResetScope" class="small ghost">Reset to built-in defaults</button>
       </details>
       <div class="row">
-        <button id="btnSnap" class="primary">Take before snapshot</button>
+        <button id="btnSnap" class="strong">Take before snapshot</button>
         <button id="btnDiff" disabled>Compare now</button>
         <span id="watchStatus" class="muted"></span>
       </div>
@@ -130,14 +134,14 @@
       <p class="hint">Power plan settings (sleep timeouts, lid and button actions...) are not plain registry values, so they are captured here. Enter a setting GUID or alias, a group and setting pair, a <code>PowerSettings</code> registry path, or a whole <code>powercfg /setacvalueindex</code> command. Run <code>powercfg /qh</code> to list every setting.</p>
       <div class="row">
         <input id="pwQuery" class="grow mono" spellcheck="false" placeholder="SUB_SLEEP UNATTENDSLEEP">
-        <button id="btnPwLookup" class="primary">Look up</button>
+        <button id="btnPwLookup" class="strong">Look up</button>
       </div>
       <div id="pwResult"></div>
     </div>
 
     <div id="sub-blank" class="subtab">
       <p class="hint">Create an item by hand: type the key path, value name, type and data.</p>
-      <button id="btnBlank" class="primary">New blank item</button>
+      <button id="btnBlank" class="strong">New blank item</button>
     </div>
   </section>
 
@@ -176,6 +180,23 @@
     </div>
   </section>
 
+  <!-- EXPORT / IMPORT -->
+  <section id="tab-transfer" class="tab">
+    <div class="card">
+      <h3>Export</h3>
+      <p>Saves your whole library to one file: registry and power settings, PATH additions, folder redirections, profiles and the folder root.</p>
+      <label class="inline"><input type="checkbox" id="exPc" checked> Add a profile with what is On and Off on this PC now</label>
+      <p class="hint">The file is readable text. It can hold your PC's name, folder names and paths, so look through it before you share it with others. It holds no undo data and no logs.</p>
+      <button id="btnExportAll" class="strong">Export to a file</button>
+    </div>
+    <div class="card">
+      <h3>Import</h3>
+      <p>Opens an exported file, or a backup copy of a library, and shows what is in it. Only your library changes: nothing on this PC does until you apply it.</p>
+      <div class="row"><input type="file" id="trFile" accept=".json,application/json" aria-label="File to import"><span id="trInfo" class="muted"></span></div>
+    </div>
+    <div id="trPreview"></div>
+  </section>
+
   <!-- LOGS -->
   <section id="tab-logs" class="tab">
     <div class="split">
@@ -207,8 +228,15 @@
   <div id="edError" class="error"></div>
   <div class="dlg-actions">
     <button id="edCancel">Cancel</button>
-    <button id="edSave" class="primary">Save</button>
+    <button id="edSave" class="strong">Save</button>
   </div>
+</dialog>
+
+<dialog id="lookDlg">
+  <h2>Appearance</h2>
+  <p class="hint">Kept for this browser on this PC. Changes show at once.</p>
+  <div id="lookBody"></div>
+  <div class="dlg-actions"><button id="lookClose" class="strong">Close</button></div>
 </dialog>
 
 <dialog id="confirmDlg">
@@ -224,6 +252,7 @@
 <div id="toast"></div>
 
 <script src="regparse.js"></script>
+<script src="transfer.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
