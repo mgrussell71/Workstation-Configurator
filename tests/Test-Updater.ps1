@@ -102,9 +102,16 @@ try {
     $null = Set-WcUpdateSettings $sd ([pscustomobject]@{ auto = $true })
     $s = Read-WcUpdateState $sd
     $s.lastCheck = (Get-Date).ToString('o'); $s.releases = $rels; $s.key = (Get-WcUpdateKey)
+    $s['about'] = (Get-WcAppVersion $appDir).commit
     Save-WcUpdateState $sd $s
     $view = Get-WcUpdateStatus $Tmp $sd 'auto'
     Check 'recent check -> saved result reused (no network)' ($view.available -and $view.latest.sha -eq (Sha 'c'))
+    # Another PC updated the shared copy: this PC's saved list is older than the installed version.
+    $vf = Join-Path $appDir 'version.json'; $was = [IO.File]::ReadAllText($vf)
+    [IO.File]::WriteAllText($vf, (@{ commit = (Sha 'e') } | ConvertTo-Json))
+    $err = Try-It { $script:staleView = Get-WcUpdateStatus $Tmp $sd 'auto' }
+    Check 'saved result about another version is not reused' ($err -match 'unexpected network call') "offered: $($script:staleView.latest.sha)"
+    [IO.File]::WriteAllText($vf, $was)
     $s.key = 'github|someone/else|main'; Save-WcUpdateState $sd $s
     $err = Try-It { Get-WcUpdateStatus $Tmp $sd 'auto' }
     Check 'saved result for another source is not reused' ($err -match 'unexpected network call')

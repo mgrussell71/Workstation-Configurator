@@ -16,7 +16,7 @@ Double-click **`Start.cmd`**.
 3. **Restart app** restarts the server with the same admin rights (no new UAC prompt) and reloads the window,
    e.g. after updating the app files or editing `config.json` by hand.
 
-What the server has to say is in **Logs**, under `server`. **Appearance** (top right) sets light, dark or the same as
+What the server has to say is in **Logs**, under `server`. **Settings** (top right) sets light, dark or the same as
 Windows, and the colours of each. It is kept for this browser on this PC.
 
 Options (pass to `Start.cmd`):
@@ -32,15 +32,17 @@ Options (pass to `Start.cmd`):
 
 ## Updates
 
-The app checks this repository once a day. When there is a new release, a bar appears at the top:
+The app checks this repository once a day. The button at the top right shows the answer: green **Up to date**, amber
+**Update available**, or plain **Check for updates** when it is not known (checks are off, or GitHub could not be reached).
+When there is a new release, a bar appears at the top:
 **See what's new**, then **Update now**.
 - Only the app files are replaced (`app\`, `Start.cmd`, `README.md`, `LICENSE`, `config\starter.json`).
   Your library (`config.json`), profiles, undo data and logs are never touched.
 - A zip of the version being replaced is saved in `backups\` first (the newest 5 are kept). To go
   back, quit the app and unzip one over the folder.
 - The app restarts by itself with the new version.
-- Check any time with **Check for updates** at the top right (or click the version in the footer). Untick **Check for updates automatically**
-  there to stop the daily check (this is saved per PC).
+- Check any time with that button (or click the version in the footer). Untick **Check for updates automatically**
+  in **Settings** to stop the daily check (this is saved per PC).
 - From a command prompt: `Start.cmd -CheckUpdate` lists what's new; `Start.cmd -Update` installs it.
 - Before anything is replaced, the release is checked: it must be one of the releases GitHub lists
   for this repository, contain every required file, and every PowerShell script in it must parse.

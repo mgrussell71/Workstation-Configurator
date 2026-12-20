@@ -86,10 +86,10 @@ function Read-WcUpdateState([string]$StateDir) {
     $f = Join-Path $StateDir 'update.json'
     $s = $null
     if (Test-Path -LiteralPath $f) { try { $s = [IO.File]::ReadAllText($f) | ConvertFrom-Json } catch { } }
-    $out = [ordered]@{ auto = $true; skip = $null; lastCheck = $null; key = $null; releases = @() }
+    $out = [ordered]@{ auto = $true; skip = $null; lastCheck = $null; key = $null; about = $null; releases = @() }
     if ($s) {
         if ($null -ne $s.auto) { $out.auto = [bool]$s.auto }
-        $out.skip = $s.skip; $out.lastCheck = $s.lastCheck; $out.key = $s.key
+        $out.skip = $s.skip; $out.lastCheck = $s.lastCheck; $out.key = $s.key; $out.about = $s.about
         if ($s.releases) { $out.releases = @($s.releases) }
     }
     return $out
@@ -138,8 +138,11 @@ function Get-WcUpdateStatus([string]$AppRoot, [string]$StateDir, [string]$Mode) 
     $dev = Test-WcDevCheckout $AppRoot
     $state = Read-WcUpdateState $StateDir
     $key = Get-WcUpdateKey
+    # An answer counts only for the version it was about: another PC may have updated a shared copy since,
+    # and then this PC's saved list can be older than what is installed.
+    $about = if ($current) { [string]$current.commit } else { '' }
     $fresh = $false
-    if ($state.lastCheck -and $state.key -eq $key) {
+    if ($state.lastCheck -and $state.key -eq $key -and [string]$state.about -eq $about) {
         try { $fresh = ((Get-Date) - [datetime]::Parse([string]$state.lastCheck)).TotalDays -lt $script:WcUpdateDays } catch { }
     }
     if ($Mode -ne 'manual') {
@@ -150,6 +153,7 @@ function Get-WcUpdateStatus([string]$AppRoot, [string]$StateDir, [string]$Mode) 
     $state.releases = $releases
     $state.lastCheck = (Get-Date).ToString('o')
     $state.key = $key
+    $state.about = $about
     Save-WcUpdateState $StateDir $state
     return (Get-WcUpdateView $releases $current $state $dev)
 }

@@ -13,8 +13,8 @@
 <header class="topbar">
   <div class="brand">Workstation Configurator</div>
   <div id="machine" class="machine"></div>
-  <button id="btnLook" class="ghost small" title="Light or dark, and the colours of each">Appearance</button>
-  <button id="btnUpdate" class="ghost small" title="Look for a newer version on GitHub, see what's new and install it">Check for updates</button>
+  <button id="btnUpdate" class="ghost small" aria-live="polite">Check for updates</button>
+  <button id="btnSettings" class="ghost small" title="Updates, light or dark, and the colours of each">Settings</button>
   <button id="btnRestartExplorer" class="ghost small" title="Restart Windows Explorer (taskbar, desktop and File Explorer windows)">Restart Explorer</button>
   <button id="btnRestartApp" class="ghost small" title="Restart the configurator: reloads the app and your library, keeps the same window and admin rights">Restart app</button>
   <button id="btnQuit" class="ghost small" title="Stop the app. Closing its window does the same.">Quit</button>
@@ -232,11 +232,16 @@
   </div>
 </dialog>
 
-<dialog id="lookDlg">
-  <h2>Appearance</h2>
+<dialog id="settingsDlg">
+  <h2>Settings</h2>
+  <h3>Updates</h3>
+  <p id="setVersion"></p>
+  <label class="inline"><input type="checkbox" id="updAuto"> Check for updates automatically (once a day)</label>
+  <p class="hint">Kept for this PC.</p>
+  <h3>Appearance</h3>
   <p class="hint">Kept for this browser on this PC. Changes show at once.</p>
   <div id="lookBody"></div>
-  <div class="dlg-actions"><button id="lookClose" class="strong">Close</button></div>
+  <div class="dlg-actions"><button id="settingsClose" class="strong">Close</button></div>
 </dialog>
 
 <dialog id="confirmDlg">

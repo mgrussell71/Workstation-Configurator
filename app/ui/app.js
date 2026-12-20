@@ -430,8 +430,12 @@
     $('#btnCheckUpdate').addEventListener('click', () => checkForUpdate(true));
   }
 
-  // ------------------------------------------------------------------ appearance (theme.js, palettes.css)
-  function openLook() {
+  // ------------------------------------------------------------------ settings: updates, appearance (theme.js, palettes.css)
+  function openSettings() {
+    const auto = $('#updAuto');
+    $('#setVersion').textContent = `You have ${versionLabel()}.`;
+    auto.disabled = true;
+    api('GET', '/api/update/settings').then(s => { auto.checked = s.auto; auto.disabled = false; }, e => toast(e.message, 'error'));
     const cap = s => s[0].toUpperCase() + s.slice(1);
     const radio = (name, value, on) => `<input type="radio" name="${name}" value="${value}" ${on ? 'checked' : ''}>`;
     const modes = ['system', 'light', 'dark'].map(m => `<label>${radio('theme', m, prefs.get('theme', 'system') === m)}${cap(m)}</label>`).join('');
@@ -442,7 +446,13 @@
       `<span class="name">${radio(mode + 'Palette', p, p === paletteOf(mode))}${cap(p)}</span></label>`).join('') + '</div>';
     $('#lookBody').innerHTML = `<div class="modes" role="radiogroup" aria-label="Light or dark">${modes}</div> <span class="muted small">System follows Windows.</span>${pals('light')}${pals('dark')}`;
     $$('#lookBody input').forEach(x => x.addEventListener('change', () => { prefs.set(x.name, x.value); applyTheme(); }));
-    $('#lookDlg').showModal();
+    $('#settingsDlg').showModal();
+  }
+
+  async function setAutoCheck(e) {
+    const on = e.target.checked;
+    try { await api('POST', '/api/update/settings', { auto: on }); } catch (x) { e.target.checked = !on; toast(x.message, 'error'); return; }
+    if (on) checkForUpdate(false);
   }
 
   // ------------------------------------------------------------------ updates
@@ -454,24 +464,37 @@
     return `version ${v.build || v.commit.slice(0, 7)}${d ? ` (${d})` : ''}`;
   }
 
+  // Header button: green = up to date, amber = an update can be installed, plain = not known (checks off, offline, not
+  // checked yet, or a git checkout, which has no version to compare).
+  const upd = { known: '', checking: false };
+  function showUpdateState() {
+    const b = $('#btnUpdate');
+    b.textContent = upd.checking ? 'Checking...' : { ok: 'Up to date', new: 'Update available' }[upd.known] || 'Check for updates';
+    b.className = 'ghost small' + (upd.checking || !upd.known ? '' : ' upd-' + upd.known);
+    b.title = `You have ${versionLabel()}. ` + (upd.known === 'new' ? "Click to see what's new" : 'Click to check for updates');
+  }
+
   async function checkForUpdate(manual) {
+    if (manual && upd.checking) return;
     let u;
-    const btn = $('#btnUpdate');
-    if (manual) { btn.disabled = true; btn.textContent = 'Checking...'; }
-    try { u = await api('GET', '/api/update/check?mode=' + (manual ? 'manual' : 'auto')); }
-    catch (e) { if (manual) toast('Could not check for updates: ' + e.message, 'error'); return; }
-    finally {
-      const ready = !!(u && u.available);
-      btn.disabled = false;
-      btn.textContent = ready ? 'Update available' : 'Check for updates';
-      btn.className = (ready ? 'primary' : 'ghost') + ' small';
+    if (manual) { upd.checking = true; showUpdateState(); }
+    try {
+      u = await api('GET', '/api/update/check?mode=' + (manual ? 'manual' : 'auto'));
+      upd.known = u.available ? 'new' : u.latest && !u.newer ? 'ok' : '';
+    } catch (e) {
+      if (upd.known === 'ok') upd.known = '';
+      if (manual) toast('Could not check for updates: ' + e.message, 'error');
+      return;
+    } finally {
+      if (manual) upd.checking = false;
+      showUpdateState();
     }
     const old = $('#updateBanner');
     if (old) old.remove();
     if (u.available && (manual || !u.skipped)) {
       const n = u.changes.length;
       $('#warnings').insertAdjacentHTML('beforeend',
-        `<div class="banner ok" id="updateBanner">An update to Workstation Configurator is available${u.unknownBase ? '' : ` (${n} change${n === 1 ? '' : 's'})`}.` +
+        `<div class="banner warn" id="updateBanner">An update to Workstation Configurator is available${u.unknownBase ? '' : ` (${n} change${n === 1 ? '' : 's'})`}.` +
         `<span class="spacer"></span><button class="link" id="updSkip">Skip this one</button><button class="link" id="updSee">See what's new</button></div>`);
       $('#updSkip').addEventListener('click', async () => {
         $('#updateBanner').remove();
@@ -479,37 +502,29 @@
       });
       $('#updSee').addEventListener('click', () => updateDialog(u));
     }
-    if (manual) updateDialog(u);
+    if (!manual) return;
+    if (u.newer) updateDialog(u);
+    else if (!u.latest) toast(u.message || 'No releases were found on GitHub.', 'error');
   }
 
+  // What's new, for a release newer than this copy.
   async function updateDialog(u) {
-    const auto = `<label class="inline" style="margin-top:12px"><input type="checkbox" id="updAuto" ${u.auto ? 'checked' : ''}> Check for updates automatically (once a day)</label>`;
     const fmtDate = d => (d ? new Date(d).toLocaleDateString() : '');
-    let html, ok;
-    if (!u.newer) {
-      html = `<p>${esc(u.message && u.message !== 'Up to date.' ? u.message : "You're up to date")} (${esc(versionLabel())}).</p>`;
-      ok = null;
+    let ok = null;
+    const list = u.changes.map(c => {
+      const lines = String(c.msg || '').split('\n');
+      const rest = lines.slice(1).join('\n').replace(/^\s*Co-Authored-By:.*$/gim, '').trim();
+      return `<li><b>${esc(lines[0])}</b> <span class="muted small">${esc(fmtDate(c.date))}</span>${rest ? `<div class="muted small prewrap">${esc(rest)}</div>` : ''}</li>`;
+    }).join('');
+    let html = `<p class="muted">You have ${esc(versionLabel())}.</p>
+      <h3>${u.unknownBase ? 'Recent changes' : "What's new"}</h3><ul class="changes">${list}</ul>`;
+    if (!u.available) {
+      html += `<div class="banner warn">${esc(u.message || 'This copy cannot be updated from here.')}</div>`;
     } else {
-      const list = u.changes.map(c => {
-        const lines = String(c.msg || '').split('\n');
-        const rest = lines.slice(1).join('\n').replace(/^\s*Co-Authored-By:.*$/gim, '').trim();
-        return `<li><b>${esc(lines[0])}</b> <span class="muted small">${esc(fmtDate(c.date))}</span>${rest ? `<div class="muted small prewrap">${esc(rest)}</div>` : ''}</li>`;
-      }).join('');
-      html = `<p class="muted">You have ${esc(versionLabel())}.</p>
-        <h3>${u.unknownBase ? 'Recent changes' : "What's new"}</h3><ul class="changes">${list}</ul>`;
-      if (!u.available) {
-        html += `<div class="banner warn">${esc(u.message || 'This copy cannot be updated from here.')}</div>`;
-        ok = null;
-      } else {
-        html += '<p class="hint">Only the app files are replaced. Your library, profiles, undo data and logs are not touched. A copy of the current version is saved in the <code>backups</code> folder first, and the app restarts when the update is installed.</p>';
-        ok = 'Update now';
-      }
+      html += '<p class="hint">Only the app files are replaced. Your library, profiles, undo data and logs are not touched. A copy of the current version is saved in the <code>backups</code> folder first, and the app restarts when the update is installed.</p>';
+      ok = 'Update now';
     }
-    const go = await confirmDialog(u.newer ? 'Update Workstation Configurator' : 'Updates', html + auto, ok || 'Close', false, !ok);
-    const autoNow = $('#updAuto').checked;
-    if (autoNow !== u.auto) {
-      try { await api('POST', '/api/update/settings', { auto: autoNow }); } catch (e) { toast(e.message, 'error'); }
-    }
+    const go = await confirmDialog('Update Workstation Configurator', html, ok || 'Close', false, !ok);
     if (go && ok) installUpdate(u.latest.sha);
   }
 
@@ -1787,8 +1802,9 @@
     $$('.tabs button').forEach(b => b.addEventListener('click', () => showTab(b.dataset.tab)));
     $$('.subtabs button').forEach(b => b.addEventListener('click', () => showSub(b.dataset.sub)));
 
-    $('#btnLook').addEventListener('click', openLook);
-    $('#lookClose').addEventListener('click', () => $('#lookDlg').close());
+    $('#btnSettings').addEventListener('click', openSettings);
+    $('#settingsClose').addEventListener('click', () => $('#settingsDlg').close());
+    $('#updAuto').addEventListener('change', setAutoCheck);
     $('#btnRestartApp').addEventListener('click', restartApp);
     $('#btnQuit').addEventListener('click', async () => {
       if (!(await confirmDialog('Quit', '<p>Stop the Workstation Configurator server? Your library is already saved.</p>', 'Quit'))) return;
@@ -2138,6 +2154,7 @@
         .finally(() => { state.checking = false; updateSummary(); });
     }
     $('#btnUpdate').addEventListener('click', () => checkForUpdate(true));
+    showUpdateState();
     checkForUpdate(false);
   }
 

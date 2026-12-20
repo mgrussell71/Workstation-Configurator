@@ -27,6 +27,10 @@ $item = [ordered]@{
     )
 }
 try {
+    $null = Api POST '/api/update/settings' @{ auto = $false }
+    Check 'automatic update checks can be turned off' ((Api GET '/api/update/settings').auto -eq $false)
+    $null = Api POST '/api/update/settings' @{ auto = $true }
+    Check '...and on again' ((Api GET '/api/update/settings').auto -eq $true)
     $unauth = $null
     try { Invoke-RestMethod "$base/api/info" | Out-Null } catch { $unauth = $_.Exception.Response.StatusCode.value__ }
     Check 'API rejects missing token' ($unauth -eq 401) "$unauth"

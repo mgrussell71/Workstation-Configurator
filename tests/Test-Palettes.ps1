@@ -1,4 +1,4 @@
-# Test-Palettes.ps1 - every palette sets every colour, is offered under Appearance, and has the contrast of WCAG AA.
+# Test-Palettes.ps1 - every palette sets every colour, is offered in Settings, and has the contrast of WCAG AA.
 # Reads files only. Run: powershell -NoProfile -ExecutionPolicy Bypass -File tests\Test-Palettes.ps1
 
 $ErrorActionPreference = 'Stop'

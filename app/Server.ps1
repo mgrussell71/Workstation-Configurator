@@ -702,6 +702,7 @@ function Invoke-WcRequest($Ctx) {
                 else { Send-WcBytes $res 200 ([IO.File]::ReadAllBytes($file)) 'text/plain; charset=utf-8' }
             }
             'GET /api/update/check' { Send-WcJson $res 200 (Get-WcUpdateStatus $AppRoot $StateDir ([string]$req.QueryString['mode'])) }
+            'GET /api/update/settings' { Send-WcJson $res 200 @{ auto = (Read-WcUpdateState $StateDir).auto } }
             'POST /api/update/settings' { Send-WcJson $res 200 (Set-WcUpdateSettings $StateDir $body) }
             'POST /api/update/apply' {
                 Write-WcServer "Installing update $([string]$body.sha)"
