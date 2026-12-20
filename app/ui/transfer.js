@@ -5,7 +5,7 @@
 (function (root) {
   'use strict';
   const FORMAT = 'workstation-configurator';
-  const FORMAT_VERSION = 1;
+  const FORMAT_VERSION = 2;   // 2: labels, the words for an item's two states. Without them "Fast Startup" would read the wrong way round.
   const SCHEMA_VERSION = 1;
   const KINDS = ['String', 'ExpandString', 'MultiString', 'DWord', 'QWord', 'Binary', 'None'];
   const REQUIRES = ['none', 'explorer', 'signout', 'reboot'];
@@ -19,6 +19,7 @@
   function opSig(o) {
     if (o.action === 'path') return ['path', o.scope, o.mode, low(o.dir)].join('|');
     if (o.action === 'folder') return ['folder', low(o.folder), low(o.path)].join('|');
+    if (o.action === 'hibernate') return 'hibernate|' + !!o.on;
     if (o.action === 'power') return ['power', low(o.subgroup), low(o.setting), o.ac, o.dc].join('|');
     return [o.action, low(o.path), low(o.name), o.kind || '', JSON.stringify(o.data == null ? '' : o.data)].join('|');
   }
@@ -27,7 +28,7 @@
   // Everything a person can see of an item, whatever the order of its fields.
   function wordsOf(it) {
     const d = it.details || {};
-    return JSON.stringify([it.name, it.category || '', it.requires || 'none', it.notes || '', Object.keys(d).filter(k => d[k]).sort().map(k => [k, d[k]])]);
+    return JSON.stringify([it.name, it.category || '', it.requires || 'none', it.notes || '', Object.keys(d).filter(k => d[k]).sort().map(k => [k, d[k]]), it.labels ? [it.labels.on, it.labels.off] : 0]);
   }
   const folderOf = it => { const o = (it.ops || []).find(x => x.action === 'folder'); return o ? low(o.folder) : ''; };
   const profileSig = p => JSON.stringify([p.name, p.description || '', p.items.slice().sort(), p.off.slice().sort()]);
@@ -63,12 +64,19 @@
       case 'power':
         if (typeof o.subgroup !== 'string' || typeof o.setting !== 'string') return 'a power setting is not complete';
         return [o.ac, o.dc].some(v => v != null && v !== '' && !/^\d+$/.test(String(v))) ? 'a power value is not a number' : '';
+      case 'hibernate':
+        return typeof o.on !== 'boolean' ? 'a hibernation setting is not complete' : '';
       case 'folder':
         return !FOLDER_KEYS.includes(o.folder) || typeof o.path !== 'string' || !o.path ? 'a folder redirection is not complete' : '';
       case 'path':
         return !['add', 'remove'].includes(o.mode) || !['user', 'machine'].includes(o.scope) || typeof o.dir !== 'string' || !o.dir ? 'a PATH entry is not complete' : '';
       default: return `this version does not know "${text(o.action).slice(0, 40)}"`;
     }
+  }
+  // The words for the two states of an item: both, short and different, or none.
+  function cleanLabels(l) {
+    const on = isObj(l) ? text(l.on).trim().slice(0, 24) : '', off = isObj(l) ? text(l.off).trim().slice(0, 24) : '';
+    return on && off && low(on) !== low(off) ? { on, off } : null;
   }
   function cleanItem(raw, newId) {
     const it = clone(raw);
@@ -77,9 +85,11 @@
     if (!it.name) it.name = 'Untitled';
     if (!REQUIRES.includes(it.requires)) it.requires = 'none';
     if (isObj(it.details)) { for (const k of Object.keys(it.details)) it.details[k] = text(it.details[k]); } else delete it.details;
+    const labels = cleanLabels(it.labels);
+    if (labels) it.labels = labels; else delete it.labels;
     if (!Array.isArray(it.offOps)) delete it.offOps;
     const has = a => it.ops.some(o => o.action === a);
-    it.type = has('path') ? 'path' : has('folder') ? 'folder' : has('power') ? 'power' : 'registry';
+    it.type = has('path') ? 'path' : has('folder') ? 'folder' : has('power') || has('hibernate') ? 'power' : 'registry';
     return it;
   }
   // Returns { config, exportedAt, skipped: [{ name, why }] } or throws with a message for the person importing.
@@ -141,6 +151,12 @@
     return { rows, profiles, root: { mine: a, file: b, differs: !!b && low(a) !== low(b) } };
   }
 
+  // Does the other version keep everything mine does, at most with something added? (Then only wording or a fix is new.)
+  function extendsMine(r) {
+    const all = (a, b) => { const s = new Set((b || []).map(opSig)); return (a || []).every(o => s.has(opSig(o))); };
+    return !!r.mine && all(r.mine.ops, r.item.ops) && all(r.mine.offOps, r.item.offOps);
+  }
+
   // pick: { items: Set of file item ids, profiles: Set of profile ids, root: bool } - what to take from the file.
   // Items keep the id they have here, because the undo data of each PC goes by it.
   function merge(mine, cmp, file, pick) {
@@ -177,7 +193,7 @@
     return out;
   }
 
-  const api = { FORMAT, FORMAT_VERSION, sig, build, read, compare, merge, replace };
+  const api = { FORMAT, FORMAT_VERSION, sig, cleanLabels, extendsMine, build, read, compare, merge, replace };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Transfer = api;
 })(typeof window !== 'undefined' ? window : globalThis);

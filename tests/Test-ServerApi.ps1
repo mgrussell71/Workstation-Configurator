@@ -31,6 +31,7 @@ try {
     Check 'automatic update checks can be turned off' ((Api GET '/api/update/settings').auto -eq $false)
     $null = Api POST '/api/update/settings' @{ auto = $true }
     Check '...and on again' ((Api GET '/api/update/settings').auto -eq $true)
+    Check 'the settings that come with the app can be read' (@((Api GET '/api/starter').items).Count -gt 50)
     $unauth = $null
     try { Invoke-RestMethod "$base/api/info" | Out-Null } catch { $unauth = $_.Exception.Response.StatusCode.value__ }
     Check 'API rejects missing token' ($unauth -eq 401) "$unauth"

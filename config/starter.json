@@ -4,10 +4,10 @@
     {
       "id": "itm-sample01",
       "type": "registry",
-      "name": "Show file name extensions",
+      "name": "File name extensions",
       "category": "File Explorer: view",
       "requires": "explorer",
-      "notes": "Shows the ending of every file name, such as .txt or .exe.",
+      "notes": "The ending of every file name, such as .txt or .exe.",
       "offOps": [
         {
           "action": "set",
@@ -33,15 +33,19 @@
         "default": "Hidden.",
         "works": "Windows 10 and 11.",
         "effects": "Helps you spot disguised files such as \"invoice.pdf.exe\". When you rename a file, leave the extension as it is."
+      },
+      "labels": {
+        "on": "Shown",
+        "off": "Hidden"
       }
     },
     {
       "id": "itm-sample02",
       "type": "registry",
-      "name": "Show hidden files and folders",
+      "name": "Hidden files and folders",
       "category": "File Explorer: view",
       "requires": "explorer",
-      "notes": "Shows files and folders marked as hidden.",
+      "notes": "Files and folders marked as hidden, such as AppData.",
       "offOps": [
         {
           "action": "set",
@@ -67,15 +71,19 @@
         "default": "Not shown.",
         "works": "Windows 10 and 11.",
         "effects": "Protected operating system files stay hidden."
+      },
+      "labels": {
+        "on": "Shown",
+        "off": "Hidden"
       }
     },
     {
       "id": "itm-sample03",
       "type": "registry",
-      "name": "Open File Explorer to This PC",
+      "name": "File Explorer opens at",
       "category": "File Explorer: view",
       "requires": "none",
-      "notes": "Opens File Explorer at This PC instead of Home.",
+      "notes": "The page a new File Explorer window starts on.",
       "offOps": [
         {
           "action": "deleteValue",
@@ -99,15 +107,19 @@
         "default": "Home.",
         "works": "Windows 10 and 11.",
         "effects": "Windows that are already open are not affected."
+      },
+      "labels": {
+        "on": "This PC",
+        "off": "Home"
       }
     },
     {
       "id": "itm-sample04",
       "type": "registry",
-      "name": "Use the classic right-click menu",
+      "name": "Right-click menu",
       "category": "Right-click menus",
       "requires": "explorer",
-      "notes": "Shows the full right-click menu straight away, without \"Show more options\".",
+      "notes": "The full menu straight away, or the short one with \"Show more options\".",
       "offOps": [
         {
           "action": "deleteKey",
@@ -124,21 +136,25 @@
         }
       ],
       "details": {
-        "does": "Windows 11 shows a short menu first and hides the rest behind \"Show more options\". This brings back the full menu.",
+        "does": "Windows 11 shows a short menu first and hides the rest behind \"Show more options\". The classic menu shows everything at once.",
         "on": "The full menu opens first.",
         "off": "The short Windows 11 menu opens first.",
         "default": "Short menu.",
         "works": "Windows 11.",
-        "effects": "Without this setting, Shift + right-click opens the full menu. Commands that apps add only to the new menu are not shown."
+        "effects": "With the Windows 11 menu, Shift + right-click opens the full menu. Commands that apps add only to the new menu are not shown in the classic one."
+      },
+      "labels": {
+        "on": "Classic",
+        "off": "Windows 11"
       }
     },
     {
       "id": "itm-sample05",
       "type": "registry",
-      "name": "Align the taskbar to the left",
+      "name": "Taskbar alignment",
       "category": "Taskbar",
       "requires": "none",
-      "notes": "Moves Start and the taskbar buttons to the left.",
+      "notes": "Where Start and the app buttons sit on the taskbar.",
       "offOps": [
         {
           "action": "set",
@@ -158,21 +174,25 @@
         }
       ],
       "details": {
-        "does": "Places Start and the app buttons at the left end of the taskbar, as in Windows 10.",
+        "does": "Places Start and the app buttons at the left end of the taskbar, as in Windows 10, or in the middle.",
         "on": "Start and the buttons are on the left.",
         "off": "Start and the buttons are centred.",
         "default": "Centred.",
         "works": "Windows 11.",
         "effects": "Same as Settings > Personalization > Taskbar > Taskbar behaviors."
+      },
+      "labels": {
+        "on": "Left",
+        "off": "Center"
       }
     },
     {
       "id": "itm-sample06",
       "type": "registry",
-      "name": "Use dark mode",
+      "name": "Dark mode",
       "category": "Appearance and desktop",
       "requires": "none",
-      "notes": "Uses the dark theme for Windows and for apps that follow it.",
+      "notes": "The dark theme for Windows and for apps that follow it.",
       "offOps": [
         {
           "action": "set",
@@ -217,10 +237,10 @@
     {
       "id": "itm-sample07",
       "type": "registry",
-      "name": "Turn off web results in Start search",
+      "name": "Web results in Start search",
       "category": "Start, search and suggestions",
       "requires": "signout",
-      "notes": "Searching from Start finds only things on this PC, not the web.",
+      "notes": "Whether searching from Start also looks on the web.",
       "offOps": [
         {
           "action": "deleteValue",
@@ -250,22 +270,33 @@
         }
       ],
       "details": {
-        "does": "Stops Start from sending what you type to Bing and mixing web results with your apps, files and settings.",
+        "does": "Start sends what you type to Bing and mixes web results with your apps, files and settings. Off stops that.",
         "on": "Only results from this PC are shown.",
         "off": "Web results are included.",
         "default": "Web results are included.",
         "works": "Windows 10 and 11.",
-        "effects": "Sets two values, because some Windows 11 versions follow only one of them. It is stored as a policy, so Settings may say the option is managed."
+        "effects": "Off sets two values, because some Windows 11 versions follow only one of them. It is stored as a policy, so Settings may say the option is managed."
+      },
+      "labels": {
+        "on": "Off",
+        "off": "On"
       }
     },
     {
       "id": "itm-9ea7671dbc",
       "type": "registry",
-      "name": "Show compressed and encrypted files in colour",
+      "name": "Colour for compressed and encrypted files",
       "category": "File Explorer: view",
       "requires": "explorer",
-      "notes": "Shows compressed file names in blue and encrypted ones in green.",
+      "notes": "Compressed file names in blue and encrypted ones in green.",
       "offOps": [
+        {
+          "action": "set",
+          "path": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+          "name": "ShowEncryptCompressedColor",
+          "kind": "DWord",
+          "data": 0
+        },
         {
           "action": "set",
           "path": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
@@ -275,6 +306,13 @@
         }
       ],
       "ops": [
+        {
+          "action": "set",
+          "path": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+          "name": "ShowEncryptCompressedColor",
+          "kind": "DWord",
+          "data": 1
+        },
         {
           "action": "set",
           "path": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
@@ -287,18 +325,18 @@
         "does": "Marks files that use Windows (NTFS) compression or encryption by the colour of their names.",
         "on": "Names are coloured.",
         "off": "All names have the same colour.",
-        "default": "Coloured on Windows 11 25H2, so On changes nothing there.",
+        "default": "Off.",
         "works": "Windows 10 and 11.",
-        "effects": "Ordinary .zip files are not coloured; only files compressed with the NTFS option are."
+        "effects": "Ordinary .zip files are not coloured; only files compressed with the NTFS option are. Sets two values: the name Windows 11 uses now, and the one older versions use."
       }
     },
     {
       "id": "itm-bfdd15eb5c",
       "type": "registry",
-      "name": "Show desktop icons",
+      "name": "Desktop icons",
       "category": "Appearance and desktop",
       "requires": "explorer",
-      "notes": "Shows the icons on the desktop.",
+      "notes": "Everything on the desktop. The files themselves are not touched.",
       "offOps": [
         {
           "action": "set",
@@ -318,21 +356,25 @@
         }
       ],
       "details": {
-        "does": "Shows or hides everything on the desktop. Files on the desktop are not touched.",
+        "does": "Shows or hides all icons on the desktop.",
         "on": "Desktop icons are shown.",
         "off": "Desktop icons are hidden, leaving only the wallpaper.",
-        "default": "Shown, so On changes nothing on a standard PC. Use Off to hide the icons.",
+        "default": "Shown.",
         "works": "Windows 10 and 11.",
         "effects": "Same as right-clicking the desktop > View > Show desktop icons."
+      },
+      "labels": {
+        "on": "Shown",
+        "off": "Hidden"
       }
     },
     {
       "id": "itm-a145653908",
       "type": "registry",
-      "name": "Restore previous folder windows at logon",
+      "name": "Reopen folder windows at sign-in",
       "category": "File Explorer: view",
       "requires": "none",
-      "notes": "Reopens your File Explorer windows when you sign in again.",
+      "notes": "Opens the File Explorer windows you had open when you signed out.",
       "offOps": [
         {
           "action": "set",
@@ -363,10 +405,10 @@
     {
       "id": "itm-5f2ea533e8",
       "type": "registry",
-      "name": "Hide item check boxes",
+      "name": "Item check boxes",
       "category": "File Explorer: view",
       "requires": "explorer",
-      "notes": "Removes the check boxes next to files and folders.",
+      "notes": "The check box File Explorer shows on files you point at or select.",
       "offOps": [
         {
           "action": "set",
@@ -386,21 +428,25 @@
         }
       ],
       "details": {
-        "does": "File Explorer can show a check box on each item you point at or select. This turns them off.",
+        "does": "File Explorer can show a check box on each item you point at or select.",
         "on": "No check boxes.",
         "off": "Check boxes are shown.",
-        "default": "No check boxes, except usually on touch devices. On changes nothing on a standard PC.",
+        "default": "Hidden, except usually on touch devices.",
         "works": "Windows 10 and 11.",
         "effects": "You can still select several items with Ctrl or Shift."
+      },
+      "labels": {
+        "on": "Hidden",
+        "off": "Shown"
       }
     },
     {
       "id": "itm-665db87026",
       "type": "registry",
-      "name": "Show thumbnails instead of icons",
+      "name": "Pictures and videos shown as",
       "category": "File Explorer: view",
       "requires": "explorer",
-      "notes": "Shows previews of pictures and videos instead of file-type icons.",
+      "notes": "A small preview of the contents, or the icon of the file type.",
       "offOps": [
         {
           "action": "set",
@@ -423,18 +469,22 @@
         "does": "Controls whether files show a small preview of their contents.",
         "on": "Files show a thumbnail.",
         "off": "Files show the icon of their type.",
-        "default": "Thumbnails, so On changes nothing on a standard PC. Use Off to show icons.",
+        "default": "Thumbnails.",
         "works": "Windows 10 and 11.",
         "effects": "Icons can make large folders, especially on a network, open faster."
+      },
+      "labels": {
+        "on": "Thumbnails",
+        "off": "Icons"
       }
     },
     {
       "id": "itm-11b622bee7",
       "type": "registry",
-      "name": "Open menus instantly (no menu delay)",
+      "name": "Submenu delay",
       "category": "Appearance and desktop",
       "requires": "signout",
-      "notes": "Opens submenus with no delay.",
+      "notes": "How long Windows waits before it opens a submenu you point at.",
       "offOps": [
         {
           "action": "set",
@@ -454,21 +504,25 @@
         }
       ],
       "details": {
-        "does": "Windows waits a moment before it opens a submenu you point at. This removes the wait.",
+        "does": "Windows waits a moment before it opens a submenu you point at. None removes the wait.",
         "on": "Submenus open with no delay.",
         "off": "Submenus open after 400 milliseconds.",
-        "default": "400 milliseconds.",
+        "default": "Normal: 400 milliseconds.",
         "works": "Windows 10 and 11.",
         "effects": "Affects classic menus. With no delay, a submenu can open when you only pass over it; edit the value to 100 if that bothers you."
+      },
+      "labels": {
+        "on": "None",
+        "off": "Normal"
       }
     },
     {
       "id": "itm-f2752bd402",
       "type": "registry",
-      "name": "Animate taskbar buttons",
+      "name": "Taskbar button animations",
       "category": "Taskbar",
       "requires": "explorer",
-      "notes": "Animates taskbar buttons as windows open and close.",
+      "notes": "The movement of taskbar buttons as windows open and close.",
       "offOps": [
         {
           "action": "set",
@@ -491,7 +545,7 @@
         "does": "Controls the movement of taskbar buttons when apps open, close or change.",
         "on": "Taskbar buttons are animated.",
         "off": "Taskbar buttons change without animation.",
-        "default": "Animated, so On changes nothing on a standard PC. Use Off to stop the animation.",
+        "default": "On.",
         "works": "Windows 10 and 11.",
         "effects": "Other Windows animations are not affected."
       }
@@ -499,10 +553,10 @@
     {
       "id": "itm-5b89eeaf99",
       "type": "registry",
-      "name": "Combine taskbar buttons only when the taskbar is full",
+      "name": "Combine taskbar buttons: when full, or always",
       "category": "Taskbar",
       "requires": "explorer",
-      "notes": "Shows a labelled button for each window until the taskbar runs out of room.",
+      "notes": "A labelled button for each window until the taskbar runs out of room, or one button per app.",
       "offOps": [
         {
           "action": "set",
@@ -541,16 +595,20 @@
         "off": "Buttons are always combined and labels are hidden.",
         "default": "Always combined.",
         "works": "Windows 11 23H2 and later.",
-        "effects": "Changes the same setting as \"Never combine taskbar buttons\". Use one or the other: the last one applied wins."
+        "effects": "Changes the same setting as \"Combine taskbar buttons: never, or always\". Use one or the other: the last one applied wins."
+      },
+      "labels": {
+        "on": "When full",
+        "off": "Always"
       }
     },
     {
       "id": "itm-d94c6c3661",
       "type": "registry",
-      "name": "Never combine taskbar buttons (always show labels)",
+      "name": "Combine taskbar buttons: never, or always",
       "category": "Taskbar",
       "requires": "explorer",
-      "notes": "Always shows a separate, labelled button for each window.",
+      "notes": "A separate, labelled button for each window, or one button per app.",
       "offOps": [
         {
           "action": "set",
@@ -589,16 +647,20 @@
         "off": "Buttons are always combined and labels are hidden.",
         "default": "Always combined.",
         "works": "Windows 11 23H2 and later.",
-        "effects": "Changes the same setting as \"Combine taskbar buttons only when the taskbar is full\". Use one or the other: the last one applied wins."
+        "effects": "Changes the same setting as \"Combine taskbar buttons: when full, or always\". Use one or the other: the last one applied wins."
+      },
+      "labels": {
+        "on": "Never",
+        "off": "Always"
       }
     },
     {
       "id": "itm-29fa3800ca",
       "type": "registry",
-      "name": "Turn off Peek at desktop",
+      "name": "Peek at desktop",
       "category": "Taskbar",
       "requires": "explorer",
-      "notes": "Stops the desktop preview when you point at the far end of the taskbar.",
+      "notes": "The preview of the desktop when you point at the far end of the taskbar.",
       "offOps": [
         {
           "action": "set",
@@ -618,21 +680,25 @@
         }
       ],
       "details": {
-        "does": "Pointing at the far end of the taskbar can make every window see-through to show the desktop. This stops that.",
+        "does": "Pointing at the far end of the taskbar can make every window see-through to show the desktop.",
         "on": "Pointing at the corner does nothing.",
         "off": "Pointing at the corner previews the desktop.",
         "default": "On Windows 11 the preview is off until you turn it on in Settings.",
         "works": "Windows 10 and 11.",
         "effects": "Clicking the corner still shows the desktop."
+      },
+      "labels": {
+        "on": "Off",
+        "off": "On"
       }
     },
     {
       "id": "itm-d9885eaa86",
       "type": "registry",
-      "name": "Add New > Text Document to the context menu",
+      "name": "New > Text Document in the right-click menu",
       "category": "Right-click menus",
       "requires": "explorer",
-      "notes": "Puts Text Document back in the New menu.",
+      "notes": "Puts Text Document back in the New menu if it has gone missing.",
       "offOps": [
         {
           "action": "deleteKey",
@@ -669,15 +735,19 @@
         "default": "Already in the menu on a standard PC, where the Notepad app provides it.",
         "works": "Windows 11.",
         "effects": "Affects every user of this PC."
+      },
+      "labels": {
+        "on": "Added",
+        "off": "Not added"
       }
     },
     {
       "id": "itm-7dcd62151a",
       "type": "registry",
-      "name": "Add Copy To Folder and Move To Folder to the context menu",
+      "name": "Copy To folder and Move To folder in the right-click menu",
       "category": "Right-click menus",
       "requires": "explorer",
-      "notes": "Adds \"Copy To folder\" and \"Move To folder\" to the right-click menu.",
+      "notes": "Two commands that copy or move the selected files to a folder you pick.",
       "offOps": [
         {
           "action": "deleteKey",
@@ -710,16 +780,20 @@
         "off": "Both commands are removed.",
         "default": "Not in the menu.",
         "works": "Windows 10 and 11.",
-        "effects": "Affects every user of this PC. They appear in the full menu: on Windows 11, choose \"Show more options\" or use \"Use the classic right-click menu\"."
+        "effects": "Affects every user of this PC. They appear in the full menu: on Windows 11, choose \"Show more options\", or set \"Right-click menu\" to Classic."
+      },
+      "labels": {
+        "on": "Shown",
+        "off": "Hidden"
       }
     },
     {
       "id": "itm-edcabb1918",
       "type": "registry",
-      "name": "Fast key repeat, lock keys off at sign-in (current user)",
+      "name": "Num Lock when you sign in",
       "category": "Keyboard, mouse and windows",
       "requires": "signout",
-      "notes": "Fast key repeat, with Caps, Num and Scroll Lock off when you sign in.",
+      "notes": "Whether the number pad types numbers as soon as you sign in. For your account.",
       "offOps": [
         {
           "action": "set",
@@ -753,21 +827,25 @@
         }
       ],
       "details": {
-        "does": "Sets how quickly a held key repeats and the state of the lock keys at sign-in.",
-        "on": "Fastest repeat rate, a short delay before repeating, and all lock keys off.",
-        "off": "Num Lock is turned on at sign-in. The repeat settings are the Windows defaults, so they stay.",
-        "default": "The same repeat settings; the lock keys depend on the PC.",
+        "does": "Sets the state of the lock keys at sign-in.",
+        "on": "Num Lock, Caps Lock and Scroll Lock are off.",
+        "off": "Num Lock is on.",
+        "default": "Depends on the PC.",
         "works": "Windows 10 and 11.",
-        "effects": "For your account. The sign-in screen has its own item."
+        "effects": "For your account; the sign-in screen has its own item. Off also sets key repeat to the values Windows uses by default. Fast Startup can keep the previous state after a shutdown."
+      },
+      "labels": {
+        "on": "Off",
+        "off": "On"
       }
     },
     {
       "id": "itm-c3a7a99d73",
       "type": "registry",
-      "name": "Fast key repeat, lock keys off (sign-in screen)",
+      "name": "Num Lock on the sign-in screen",
       "category": "Keyboard, mouse and windows",
       "requires": "signout",
-      "notes": "The same keyboard settings for the sign-in screen.",
+      "notes": "Whether the number pad types numbers where you enter your password or PIN.",
       "offOps": [
         {
           "action": "set",
@@ -801,21 +879,25 @@
         }
       ],
       "details": {
-        "does": "Sets key repeat and the lock keys on the screen where you type your password or PIN.",
-        "on": "Fastest repeat rate, a short delay before repeating, and all lock keys off.",
-        "off": "Num Lock is turned on. The repeat settings are the Windows defaults, so they stay.",
-        "default": "The same repeat settings; the lock keys depend on the PC.",
+        "does": "Sets the state of the lock keys on the sign-in screen.",
+        "on": "Num Lock, Caps Lock and Scroll Lock are off.",
+        "off": "Num Lock is on.",
+        "default": "Depends on the PC.",
         "works": "Windows 10 and 11.",
-        "effects": "If you type a numeric PIN on the number pad, use Off so that Num Lock is on. Fast Startup can keep the previous lock state after a shutdown."
+        "effects": "If you type a PIN on the number pad, choose On. Off also sets key repeat to the values Windows uses by default. Fast Startup can keep the previous state after a shutdown."
+      },
+      "labels": {
+        "on": "Off",
+        "off": "On"
       }
     },
     {
       "id": "itm-4a384d5471",
       "type": "registry",
-      "name": "Allow Remote Desktop connections",
+      "name": "Remote Desktop connections",
       "category": "Remote access",
       "requires": "none",
-      "notes": "Lets you connect to this PC from another one with Remote Desktop.",
+      "notes": "Whether you can connect to this PC from another one with Remote Desktop.",
       "offOps": [
         {
           "action": "set",
@@ -835,21 +917,25 @@
         }
       ],
       "details": {
-        "does": "Turns on the Remote Desktop service setting, so that this PC accepts connections.",
+        "does": "The Remote Desktop setting that decides if this PC accepts connections.",
         "on": "This PC accepts Remote Desktop connections.",
         "off": "This PC refuses them.",
         "default": "Refused.",
         "works": "Windows 10 and 11 Pro, Enterprise and Education. Home cannot accept connections.",
         "effects": "Security: opens this PC to remote sign-in, so use it only on a trusted network and with strong passwords. You also need to allow \"Remote Desktop\" through Windows Firewall; turning it on in Settings > System > Remote Desktop does both."
+      },
+      "labels": {
+        "on": "Allowed",
+        "off": "Refused"
       }
     },
     {
       "id": "itm-6f2334c554",
       "type": "registry",
-      "name": "Remove Desktop from This PC",
+      "name": "Desktop under This PC",
       "category": "File Explorer: This PC shortcuts",
       "requires": "explorer",
-      "notes": "Removes the Desktop shortcut from This PC. Your Desktop folder and its files are not touched.",
+      "notes": "The Desktop shortcut under This PC. The folder and its files are not touched.",
       "offOps": [
         {
           "action": "set",
@@ -894,18 +980,22 @@
         "does": "Windows can list your Desktop folder under This PC, next to your drives. Windows 10 does; Windows 11 hides it by default. This controls that shortcut.",
         "on": "Desktop is not listed under This PC.",
         "off": "Desktop is listed under This PC.",
-        "default": "Not listed on Windows 11, so On changes nothing on a standard PC. Use Off to show the folder.",
+        "default": "Hidden on Windows 11, shown on Windows 10.",
         "works": "Windows 10 and 11.",
         "effects": "Affects every user of this PC. To change where Desktop is stored, use the Folders tab instead."
+      },
+      "labels": {
+        "on": "Hidden",
+        "off": "Shown"
       }
     },
     {
       "id": "itm-28a5ec7943",
       "type": "registry",
-      "name": "Remove Documents from This PC",
+      "name": "Documents under This PC",
       "category": "File Explorer: This PC shortcuts",
       "requires": "explorer",
-      "notes": "Removes the Documents shortcut from This PC. Your Documents folder and its files are not touched.",
+      "notes": "The Documents shortcut under This PC. The folder and its files are not touched.",
       "offOps": [
         {
           "action": "set",
@@ -986,18 +1076,22 @@
         "does": "Windows can list your Documents folder under This PC, next to your drives. Windows 10 does; Windows 11 hides it by default. This controls that shortcut.",
         "on": "Documents is not listed under This PC.",
         "off": "Documents is listed under This PC.",
-        "default": "Not listed on Windows 11, so On changes nothing on a standard PC. Use Off to show the folder.",
+        "default": "Hidden on Windows 11, shown on Windows 10.",
         "works": "Windows 10 and 11.",
         "effects": "Affects every user of this PC. To change where Documents is stored, use the Folders tab instead."
+      },
+      "labels": {
+        "on": "Hidden",
+        "off": "Shown"
       }
     },
     {
       "id": "itm-d7b17ff1a1",
       "type": "registry",
-      "name": "Remove Downloads from This PC",
+      "name": "Downloads under This PC",
       "category": "File Explorer: This PC shortcuts",
       "requires": "explorer",
-      "notes": "Removes the Downloads shortcut from This PC. Your Downloads folder and its files are not touched.",
+      "notes": "The Downloads shortcut under This PC. The folder and its files are not touched.",
       "offOps": [
         {
           "action": "set",
@@ -1078,18 +1172,22 @@
         "does": "Windows can list your Downloads folder under This PC, next to your drives. Windows 10 does; Windows 11 hides it by default. This controls that shortcut.",
         "on": "Downloads is not listed under This PC.",
         "off": "Downloads is listed under This PC.",
-        "default": "Not listed on Windows 11, so On changes nothing on a standard PC. Use Off to show the folder.",
+        "default": "Hidden on Windows 11, shown on Windows 10.",
         "works": "Windows 10 and 11.",
         "effects": "Affects every user of this PC. To change where Downloads is stored, use the Folders tab instead."
+      },
+      "labels": {
+        "on": "Hidden",
+        "off": "Shown"
       }
     },
     {
       "id": "itm-5e7e07b1a9",
       "type": "registry",
-      "name": "Remove Music from This PC",
+      "name": "Music under This PC",
       "category": "File Explorer: This PC shortcuts",
       "requires": "explorer",
-      "notes": "Removes the Music shortcut from This PC. Your Music folder and its files are not touched.",
+      "notes": "The Music shortcut under This PC. The folder and its files are not touched.",
       "offOps": [
         {
           "action": "set",
@@ -1170,18 +1268,22 @@
         "does": "Windows can list your Music folder under This PC, next to your drives. Windows 10 does; Windows 11 hides it by default. This controls that shortcut.",
         "on": "Music is not listed under This PC.",
         "off": "Music is listed under This PC.",
-        "default": "Not listed on Windows 11, so On changes nothing on a standard PC. Use Off to show the folder.",
+        "default": "Hidden on Windows 11, shown on Windows 10.",
         "works": "Windows 10 and 11.",
         "effects": "Affects every user of this PC. To change where Music is stored, use the Folders tab instead."
+      },
+      "labels": {
+        "on": "Hidden",
+        "off": "Shown"
       }
     },
     {
       "id": "itm-a3d3d613d5",
       "type": "registry",
-      "name": "Remove Pictures from This PC",
+      "name": "Pictures under This PC",
       "category": "File Explorer: This PC shortcuts",
       "requires": "explorer",
-      "notes": "Removes the Pictures shortcut from This PC. Your Pictures folder and its files are not touched.",
+      "notes": "The Pictures shortcut under This PC. The folder and its files are not touched.",
       "offOps": [
         {
           "action": "set",
@@ -1262,18 +1364,22 @@
         "does": "Windows can list your Pictures folder under This PC, next to your drives. Windows 10 does; Windows 11 hides it by default. This controls that shortcut.",
         "on": "Pictures is not listed under This PC.",
         "off": "Pictures is listed under This PC.",
-        "default": "Not listed on Windows 11, so On changes nothing on a standard PC. Use Off to show the folder.",
+        "default": "Hidden on Windows 11, shown on Windows 10.",
         "works": "Windows 10 and 11.",
         "effects": "Affects every user of this PC. To change where Pictures is stored, use the Folders tab instead."
+      },
+      "labels": {
+        "on": "Hidden",
+        "off": "Shown"
       }
     },
     {
       "id": "itm-1e70e903f7",
       "type": "registry",
-      "name": "Remove Videos from This PC",
+      "name": "Videos under This PC",
       "category": "File Explorer: This PC shortcuts",
       "requires": "explorer",
-      "notes": "Removes the Videos shortcut from This PC. Your Videos folder and its files are not touched.",
+      "notes": "The Videos shortcut under This PC. The folder and its files are not touched.",
       "offOps": [
         {
           "action": "set",
@@ -1354,18 +1460,22 @@
         "does": "Windows can list your Videos folder under This PC, next to your drives. Windows 10 does; Windows 11 hides it by default. This controls that shortcut.",
         "on": "Videos is not listed under This PC.",
         "off": "Videos is listed under This PC.",
-        "default": "Not listed on Windows 11, so On changes nothing on a standard PC. Use Off to show the folder.",
+        "default": "Hidden on Windows 11, shown on Windows 10.",
         "works": "Windows 10 and 11.",
         "effects": "Affects every user of this PC. To change where Videos is stored, use the Folders tab instead."
+      },
+      "labels": {
+        "on": "Hidden",
+        "off": "Shown"
       }
     },
     {
       "id": "itm-c63fe7a9e9",
       "type": "registry",
-      "name": "Remove Gallery from the navigation pane",
+      "name": "Gallery in the navigation pane",
       "category": "File Explorer: navigation pane",
       "requires": "explorer",
-      "notes": "Removes Gallery from the left side of File Explorer.",
+      "notes": "The Gallery entry on the left side of File Explorer.",
       "offOps": [
         {
           "action": "set",
@@ -1391,21 +1501,25 @@
         }
       ],
       "details": {
-        "does": "Gallery shows photos from your Pictures folders. This removes its entry; your photos are not touched.",
+        "does": "Gallery shows photos from your Pictures folders. Hiding its entry does not touch your photos.",
         "on": "Gallery is not listed.",
         "off": "Gallery is listed.",
         "default": "Listed.",
         "works": "Windows 11 23H2 and later.",
         "effects": "Affects every user of this PC. Covers both places Windows has registered Gallery, because the location changed between versions."
+      },
+      "labels": {
+        "on": "Hidden",
+        "off": "Shown"
       }
     },
     {
       "id": "itm-60bfc07f3f",
       "type": "registry",
-      "name": "Remove Home from the navigation pane",
+      "name": "Home in the navigation pane",
       "category": "File Explorer: navigation pane",
       "requires": "explorer",
-      "notes": "Removes Home from the left side of File Explorer.",
+      "notes": "The Home entry on the left side of File Explorer.",
       "offOps": [
         {
           "action": "deleteValue",
@@ -1438,21 +1552,25 @@
         }
       ],
       "details": {
-        "does": "Home shows Quick access and recent files. This removes its entry.",
+        "does": "Home shows Quick access and recent files.",
         "on": "Home is not listed.",
         "off": "Home is listed.",
         "default": "Listed.",
         "works": "Windows 11 22H2 and later.",
-        "effects": "Affects every user of this PC. Use it together with \"Open File Explorer to This PC\", so new windows do not open at a page that is not listed."
+        "effects": "Affects every user of this PC. If you hide it, also set \"File Explorer opens at\" to This PC, so new windows do not open at a page that is not listed."
+      },
+      "labels": {
+        "on": "Hidden",
+        "off": "Shown"
       }
     },
     {
       "id": "itm-5efa68c7f0",
       "type": "registry",
-      "name": "Remove OneDrive from the navigation pane",
+      "name": "OneDrive in the navigation pane",
       "category": "File Explorer: navigation pane",
       "requires": "explorer",
-      "notes": "Removes personal OneDrive from the left side of File Explorer.",
+      "notes": "The personal OneDrive entry on the left side of File Explorer.",
       "offOps": [
         {
           "action": "set",
@@ -1486,21 +1604,25 @@
         }
       ],
       "details": {
-        "does": "Hides the OneDrive entry. OneDrive keeps running and syncing, and your files stay where they are.",
+        "does": "Shows or hides the OneDrive entry. OneDrive keeps running and syncing, and your files stay where they are.",
         "on": "OneDrive is not listed.",
         "off": "OneDrive is listed.",
         "default": "Listed when OneDrive is set up.",
         "works": "Windows 10 and 11.",
         "effects": "OneDrive for work or school has its own entry and is not affected. Reinstalling OneDrive can bring the entry back."
+      },
+      "labels": {
+        "on": "Hidden",
+        "off": "Shown"
       }
     },
     {
       "id": "itm-d6e1f035ad",
       "type": "registry",
-      "name": "Allow Outlook PST files and PST growth",
+      "name": "Outlook PST files",
       "category": "Office and OneDrive",
       "requires": "none",
-      "notes": "Lets classic Outlook open PST data files and add mail to them.",
+      "notes": "Whether classic Outlook may open PST data files and add mail to them.",
       "offOps": [
         {
           "action": "deleteValue",
@@ -1536,15 +1658,19 @@
         "default": "Allowed, unless your organization has set a policy.",
         "works": "Classic Outlook 2016 to 2024 and Microsoft 365. The new Outlook is not affected.",
         "effects": "On a work PC this can conflict with your organization's rules for storing mail, and its policy may change it back. Restart Outlook afterwards."
+      },
+      "labels": {
+        "on": "Allowed",
+        "off": "No policy"
       }
     },
     {
       "id": "itm-78f221e4e5",
       "type": "registry",
-      "name": "Disable the Remote Registry service",
+      "name": "Remote Registry service",
       "category": "Remote access",
       "requires": "reboot",
-      "notes": "Stops other computers from reading or changing this PC's registry.",
+      "notes": "Lets other computers read or change this PC's registry.",
       "offOps": [
         {
           "action": "set",
@@ -1564,21 +1690,25 @@
         }
       ],
       "details": {
-        "does": "Prevents the Remote Registry service from starting.",
+        "does": "Decides whether the Remote Registry service may start.",
         "on": "The service is disabled.",
         "off": "The service starts only when something needs it.",
-        "default": "Disabled, so On changes nothing on a standard PC.",
+        "default": "Disabled.",
         "works": "Windows 10 and 11.",
         "effects": "Some company management and monitoring tools need this service. Ask your administrator before you disable it on a work PC."
+      },
+      "labels": {
+        "on": "Disabled",
+        "off": "Enabled"
       }
     },
     {
       "id": "itm-9203ede9a0",
       "type": "registry",
-      "name": "Remove OneDrive bandwidth limit policies",
+      "name": "Remove OneDrive speed limits set by policy",
       "category": "Office and OneDrive",
       "requires": "none",
-      "notes": "Removes policies that limit OneDrive's upload and download speed.",
+      "notes": "Deletes policies that limit OneDrive's upload and download speed.",
       "ops": [
         {
           "action": "deleteValue",
@@ -1600,18 +1730,18 @@
         "does": "Deletes the policy values that limit OneDrive, so that the limits in OneDrive's own settings apply.",
         "on": "No OneDrive speed policies are set.",
         "off": "",
-        "default": "No policies are set, so On changes nothing on a standard PC.",
+        "default": "No policies are set, so there is nothing to remove on a standard PC.",
         "works": "OneDrive on Windows 10 and 11.",
-        "effects": "There is no Off state; Undo puts back any values that were removed. On a work PC your organization's policy may set them again. Restart OneDrive afterwards."
+        "effects": "There is no reverse; Undo puts back any values that were removed. On a work PC your organization's policy may set them again. Restart OneDrive afterwards."
       }
     },
     {
       "id": "itm-192d6e5747",
       "type": "registry",
-      "name": "Show the System unattended sleep timeout in Power Options",
-      "category": "System and power",
+      "name": "Unattended sleep timeout in Power Options",
+      "category": "Power",
       "requires": "reboot",
-      "notes": "Adds a hidden sleep setting to the advanced Power Options.",
+      "notes": "A hidden setting in the advanced Power Options: how soon the PC sleeps again after waking by itself.",
       "offOps": [
         {
           "action": "set",
@@ -1631,21 +1761,25 @@
         }
       ],
       "details": {
-        "does": "When a PC wakes by itself, for example for a scheduled task, this timeout decides how soon it goes back to sleep. Windows hides the setting; this shows it.",
+        "does": "When a PC wakes by itself, for example for a scheduled task, this timeout decides how soon it goes back to sleep. Windows hides the setting.",
         "on": "The setting is listed under Sleep.",
         "off": "The setting is hidden.",
         "default": "Hidden.",
         "works": "Windows 10 and 11.",
         "effects": "Only shows the setting; it does not change the timeout. To find it, open Control Panel > Power Options > Change plan settings > Change advanced power settings > Sleep."
+      },
+      "labels": {
+        "on": "Shown",
+        "off": "Hidden"
       }
     },
     {
       "id": "itm-2235e285e9",
       "type": "registry",
-      "name": "Always show scrollbars",
+      "name": "Scrollbars",
       "category": "Appearance and desktop",
       "requires": "signout",
-      "notes": "Keeps scrollbars visible instead of hiding them when not in use.",
+      "notes": "Whether scrollbars shrink to a thin line when you are not using them.",
       "ops": [
         {
           "action": "set",
@@ -1665,21 +1799,25 @@
         }
       ],
       "details": {
-        "does": "In modern apps such as Settings, scrollbars shrink to a thin line until you point at them. This keeps them full size.",
+        "does": "In modern apps such as Settings, scrollbars shrink to a thin line until you point at them. Always visible keeps them full size.",
         "on": "Scrollbars are always visible.",
         "off": "Scrollbars hide when you are not using them.",
-        "default": "Scrollbars hide.",
+        "default": "Auto-hide.",
         "works": "Windows 10 and 11.",
         "effects": "Same as Settings > Accessibility > Visual effects > Always show scrollbars. Older apps always show theirs."
+      },
+      "labels": {
+        "on": "Always visible",
+        "off": "Auto-hide"
       }
     },
     {
       "id": "itm-a1725d1119",
       "type": "registry",
-      "name": "Add End task to the taskbar right-click menu",
+      "name": "End task in the taskbar right-click menu",
       "category": "Taskbar",
       "requires": "none",
-      "notes": "Adds End task to the menu when you right-click an app on the taskbar.",
+      "notes": "A command that closes a frozen app from the taskbar.",
       "ops": [
         {
           "action": "set",
@@ -1705,15 +1843,19 @@
         "default": "Not in the menu.",
         "works": "Windows 11 23H2 and later.",
         "effects": "End task closes the app at once, without asking you to save, so unsaved work is lost. \"Close window\" is the safe choice for an app that still responds."
+      },
+      "labels": {
+        "on": "Shown",
+        "off": "Hidden"
       }
     },
     {
       "id": "itm-e2e5c719d6",
       "type": "registry",
-      "name": "Click a taskbar button to open its last active window",
+      "name": "Clicking a grouped taskbar button",
       "category": "Taskbar",
       "requires": "explorer",
-      "notes": "One click on a grouped taskbar button opens the window you used last.",
+      "notes": "Opens the window you used last, or shows thumbnails to pick from.",
       "ops": [
         {
           "action": "set",
@@ -1731,21 +1873,25 @@
         }
       ],
       "details": {
-        "does": "When an app has several windows, clicking its taskbar button normally shows thumbnails to pick from. This goes straight to the last window you used; click again to move to the next one.",
+        "does": "When an app has several windows, clicking its taskbar button normally shows thumbnails to pick from. Last window goes straight to the one you used last; click again to move to the next one.",
         "on": "Clicking opens the last active window, and clicking again cycles through the rest.",
         "off": "Clicking shows the thumbnails.",
         "default": "Shows thumbnails.",
         "works": "Windows 10 and 11.",
         "effects": "Point at the button to see the thumbnails. It makes a difference only when taskbar buttons are combined."
+      },
+      "labels": {
+        "on": "Last window",
+        "off": "Thumbnails"
       }
     },
     {
       "id": "itm-f97dd52aa0",
       "type": "registry",
-      "name": "Show seconds in the taskbar clock",
+      "name": "Seconds in the taskbar clock",
       "category": "Taskbar",
       "requires": "none",
-      "notes": "Adds seconds to the clock on the taskbar.",
+      "notes": "Hours, minutes and seconds, or hours and minutes.",
       "ops": [
         {
           "action": "set",
@@ -1771,15 +1917,19 @@
         "default": "No seconds.",
         "works": "Windows 11 22H2 (2023 updates) and later.",
         "effects": "Microsoft notes that it uses more power, which matters mainly on a laptop running on battery. It may appear only on the main display."
+      },
+      "labels": {
+        "on": "Shown",
+        "off": "Hidden"
       }
     },
     {
       "id": "itm-9aaa65da8f",
       "type": "registry",
-      "name": "Hide the Task View button",
+      "name": "Task View button",
       "category": "Taskbar",
       "requires": "none",
-      "notes": "Removes the Task View button from the taskbar.",
+      "notes": "The taskbar button that shows your open windows and virtual desktops.",
       "ops": [
         {
           "action": "set",
@@ -1799,21 +1949,25 @@
         }
       ],
       "details": {
-        "does": "Task View shows your open windows and virtual desktops. This removes only its button.",
+        "does": "Task View shows your open windows and virtual desktops. This is only about its button.",
         "on": "The button is hidden.",
         "off": "The button is shown.",
         "default": "Shown.",
         "works": "Windows 10 and 11.",
         "effects": "Windows key + Tab still opens Task View."
+      },
+      "labels": {
+        "on": "Hidden",
+        "off": "Shown"
       }
     },
     {
       "id": "itm-c83f109c88",
       "type": "registry",
-      "name": "Hide search on the taskbar",
+      "name": "Search on the taskbar: hidden, or box",
       "category": "Taskbar",
       "requires": "none",
-      "notes": "Removes the search box from the taskbar.",
+      "notes": "Frees the space search takes on the taskbar.",
       "ops": [
         {
           "action": "set",
@@ -1838,16 +1992,20 @@
         "off": "The search box is shown.",
         "default": "The search box is shown.",
         "works": "Windows 11.",
-        "effects": "You can still search: press the Windows key and type. Changes the same setting as \"Show taskbar search as an icon only\", so use one or the other."
+        "effects": "You can still search: press the Windows key and type. Changes the same setting as \"Search on the taskbar: icon, or box\", so use one or the other."
+      },
+      "labels": {
+        "on": "Hidden",
+        "off": "Search box"
       }
     },
     {
       "id": "itm-43a437559f",
       "type": "registry",
-      "name": "Show taskbar search as an icon only",
+      "name": "Search on the taskbar: icon, or box",
       "category": "Taskbar",
       "requires": "none",
-      "notes": "Shrinks the search box on the taskbar to an icon.",
+      "notes": "One small button, or the wide box.",
       "ops": [
         {
           "action": "set",
@@ -1872,16 +2030,20 @@
         "off": "The search box is shown.",
         "default": "The search box is shown.",
         "works": "Windows 11.",
-        "effects": "Changes the same setting as \"Hide search on the taskbar\", so use one or the other."
+        "effects": "Changes the same setting as \"Search on the taskbar: hidden, or box\", so use one or the other."
+      },
+      "labels": {
+        "on": "Icon",
+        "off": "Search box"
       }
     },
     {
       "id": "itm-1ec6ce1e10",
       "type": "registry",
-      "name": "Hide the Copilot button",
+      "name": "Copilot button (before 25H2)",
       "category": "Taskbar",
       "requires": "explorer",
-      "notes": "Hides the built-in Copilot button of earlier Windows 11 versions. No effect on 25H2.",
+      "notes": "The built-in Copilot taskbar button of earlier Windows 11 versions. No effect on 25H2.",
       "ops": [
         {
           "action": "set",
@@ -1899,21 +2061,25 @@
         }
       ],
       "details": {
-        "does": "Turns off the built-in Copilot taskbar button. It does not uninstall the Copilot app.",
+        "does": "Hides the built-in Copilot taskbar button. It does not uninstall the Copilot app.",
         "on": "The Copilot button is hidden.",
         "off": "Windows decides whether to show the button.",
         "default": "Depends on the Windows version.",
         "works": "Windows 11 23H2. It has no effect on 25H2.",
         "effects": "On 25H2 the Copilot icon is an ordinary pinned app: right-click it and choose Unpin from taskbar."
+      },
+      "labels": {
+        "on": "Hidden",
+        "off": "Windows default"
       }
     },
     {
       "id": "itm-89233aacd8",
       "type": "registry",
-      "name": "Turn off Windows tips, ads and suggestions",
+      "name": "Windows tips, ads and suggestions",
       "category": "Start, search and suggestions",
       "requires": "explorer",
-      "notes": "Turns off tips, promotions and suggested content across Windows.",
+      "notes": "Tips, promotions and suggested content across Windows.",
       "ops": [
         {
           "action": "set",
@@ -2129,21 +2295,25 @@
         }
       ],
       "details": {
-        "does": "Turns off the per-user switches behind app promotions in Start, suggested content in Settings, tips and suggestion notifications, \"finish setting up your PC\" screens, sync provider promotions in File Explorer and automatic installation of promoted apps.",
+        "does": "The per-user switches behind app promotions in Start, suggested content in Settings, tips and suggestion notifications, \"finish setting up your PC\" screens, sync provider promotions in File Explorer and automatic installation of promoted apps.",
         "on": "The suggestion switches are off.",
         "off": "The suggestion switches are on.",
         "default": "On.",
         "works": "Windows 10 and 11.",
         "effects": "Affects your account only. Ordinary app notifications still work. Windows sometimes adds new kinds of suggestions that these switches do not cover."
+      },
+      "labels": {
+        "on": "Off",
+        "off": "On"
       }
     },
     {
       "id": "itm-ae544c8ff3",
       "type": "registry",
-      "name": "Hide Start's Recommended section",
+      "name": "Recommended section in Start",
       "category": "Start, search and suggestions",
       "requires": "explorer",
-      "notes": "Hides the Recommended section in Start.",
+      "notes": "The area of Start with recent files, new apps and suggestions.",
       "ops": [
         {
           "action": "set",
@@ -2161,21 +2331,25 @@
         }
       ],
       "details": {
-        "does": "Removes the area of Start that lists recent files, new apps and suggestions.",
+        "does": "Shows or hides the area of Start that lists recent files, new apps and suggestions.",
         "on": "Recommended is hidden.",
         "off": "Recommended is shown.",
         "default": "Shown.",
         "works": "Windows 11.",
-        "effects": "Stored as a policy."
+        "effects": "Stored as a policy. Older versions follow it only on the Education and Enterprise editions."
+      },
+      "labels": {
+        "on": "Hidden",
+        "off": "Shown"
       }
     },
     {
       "id": "itm-e3d99c5a0c",
       "type": "registry",
-      "name": "Hide the Settings Home page",
+      "name": "Settings Home page",
       "category": "Start, search and suggestions",
       "requires": "none",
-      "notes": "Opens Settings at System and removes its Home page.",
+      "notes": "The first page of Settings, with shortcuts and Microsoft 365 promotions.",
       "ops": [
         {
           "action": "set",
@@ -2193,21 +2367,25 @@
         }
       ],
       "details": {
-        "does": "The Settings Home page shows shortcuts together with Microsoft 365 and account promotions. This removes the page.",
+        "does": "The Home page of Settings shows shortcuts together with Microsoft 365 and account promotions. Without it, Settings opens at System.",
         "on": "Settings has no Home page.",
         "off": "Settings opens at Home.",
         "default": "Home is shown.",
         "works": "Windows 11 23H2 and later.",
-        "effects": "Affects every user of this PC. It uses the policy that hides Settings pages, so if your organization already hides pages with it, On replaces that list and Off removes it. Undo puts the original list back."
+        "effects": "Affects every user of this PC. It uses the policy that hides Settings pages, so if your organization already hides pages with it, Hidden replaces that list and Shown removes it. Undo puts the original list back."
+      },
+      "labels": {
+        "on": "Hidden",
+        "off": "Shown"
       }
     },
     {
       "id": "itm-360832f676",
       "type": "registry",
-      "name": "Remove duplicate USB drive entries from the navigation pane",
+      "name": "Separate USB drive entries in the navigation pane",
       "category": "File Explorer: navigation pane",
       "requires": "explorer",
-      "notes": "Lists USB and disc drives once, under This PC, instead of twice.",
+      "notes": "USB and disc drives listed a second time, outside This PC.",
       "ops": [
         {
           "action": "deleteKey",
@@ -2235,21 +2413,25 @@
         }
       ],
       "details": {
-        "does": "File Explorer lists USB and DVD drives both under This PC and as separate entries in the navigation pane. This removes the separate entries.",
+        "does": "File Explorer lists USB and DVD drives both under This PC and as separate entries in the navigation pane.",
         "on": "Removable drives are listed only under This PC.",
         "off": "Removable drives are listed in both places.",
         "default": "Both places.",
         "works": "Windows 10 and 11.",
         "effects": "Affects every user of this PC. The drives work as before."
+      },
+      "labels": {
+        "on": "Hidden",
+        "off": "Shown"
       }
     },
     {
       "id": "itm-b8cf97fcc9",
       "type": "registry",
-      "name": "Turn off the Sticky Keys shortcut",
+      "name": "Sticky Keys shortcut (Shift five times)",
       "category": "Keyboard, mouse and windows",
       "requires": "signout",
-      "notes": "Stops the Sticky Keys question when you press Shift five times.",
+      "notes": "The question about Sticky Keys when you press Shift five times.",
       "ops": [
         {
           "action": "set",
@@ -2269,21 +2451,25 @@
         }
       ],
       "details": {
-        "does": "Pressing Shift five times offers to turn on Sticky Keys, which can interrupt games and typing. This turns off only the shortcut.",
+        "does": "Pressing Shift five times offers to turn on Sticky Keys, which can interrupt games and typing. This is only about the shortcut.",
         "on": "Pressing Shift five times does nothing.",
         "off": "Pressing Shift five times offers Sticky Keys.",
-        "default": "The shortcut is on.",
+        "default": "On.",
         "works": "Windows 10 and 11.",
-        "effects": "If you use Sticky Keys, leave this Off. You can always turn Sticky Keys on in Settings > Accessibility > Keyboard."
+        "effects": "If you use Sticky Keys, leave this On. You can always turn Sticky Keys on in Settings > Accessibility > Keyboard."
+      },
+      "labels": {
+        "on": "Off",
+        "off": "On"
       }
     },
     {
       "id": "itm-a4bf473549",
       "type": "registry",
-      "name": "Turn off mouse acceleration",
+      "name": "Mouse acceleration",
       "category": "Keyboard, mouse and windows",
       "requires": "signout",
-      "notes": "Makes the pointer move the same distance however fast you move the mouse.",
+      "notes": "Whether the pointer goes further when you move the mouse fast.",
       "ops": [
         {
           "action": "set",
@@ -2331,21 +2517,25 @@
         }
       ],
       "details": {
-        "does": "Windows moves the pointer further when you move the mouse quickly (\"Enhance pointer precision\"). This turns that off.",
+        "does": "Windows moves the pointer further when you move the mouse quickly (\"Enhance pointer precision\").",
         "on": "Pointer distance depends only on how far you move the mouse.",
         "off": "Fast movements move the pointer further.",
-        "default": "Acceleration is on.",
+        "default": "On.",
         "works": "Windows 10 and 11.",
-        "effects": "Popular for games. The pointer may feel slow at first; adjust the pointer speed in Settings > Bluetooth & devices > Mouse. Touchpads can feel different too."
+        "effects": "Off is popular for games. The pointer may feel slow at first; adjust the pointer speed in Settings > Bluetooth & devices > Mouse. Touchpads can feel different too."
+      },
+      "labels": {
+        "on": "Off",
+        "off": "On"
       }
     },
     {
       "id": "itm-0220876d63",
       "type": "registry",
-      "name": "Keep browser tabs out of Alt+Tab",
+      "name": "Browser tabs in Alt+Tab",
       "category": "Keyboard, mouse and windows",
       "requires": "none",
-      "notes": "Alt+Tab shows only windows, not browser tabs.",
+      "notes": "Whether Microsoft Edge tabs are listed next to your windows.",
       "ops": [
         {
           "action": "set",
@@ -2363,21 +2553,25 @@
         }
       ],
       "details": {
-        "does": "Windows can list recent Microsoft Edge tabs in Alt+Tab as if they were windows. This shows only real windows.",
+        "does": "Windows can list recent Microsoft Edge tabs in Alt+Tab as if they were windows. Hidden shows only real windows.",
         "on": "Only windows are shown.",
         "off": "Windows uses its own default.",
         "default": "Depends on the Windows version.",
         "works": "Windows 10 and 11.",
         "effects": "Same as Settings > System > Multitasking."
+      },
+      "labels": {
+        "on": "Hidden",
+        "off": "Windows default"
       }
     },
     {
       "id": "itm-9481c8791e",
       "type": "registry",
-      "name": "Remove the startup app delay",
+      "name": "Startup app delay",
       "category": "Startup and sign-in",
       "requires": "signout",
-      "notes": "Starts your startup apps straight after you sign in.",
+      "notes": "The wait between signing in and opening your startup apps.",
       "ops": [
         {
           "action": "set",
@@ -2407,21 +2601,25 @@
         }
       ],
       "details": {
-        "does": "Windows waits a short time after sign-in before it opens startup apps, so that the desktop is ready first. This removes the wait.",
+        "does": "Windows waits a short time after sign-in before it opens startup apps, so that the desktop is ready first.",
         "on": "Startup apps open without the added wait.",
         "off": "Windows waits before opening them.",
-        "default": "Windows waits.",
+        "default": "On.",
         "works": "Windows 10 and 11.",
-        "effects": "Apps open sooner, but the desktop can feel slower for the first few seconds, mostly on PCs with many startup apps or a slow drive."
+        "effects": "With the delay off, apps open sooner, but the desktop can feel slower for the first few seconds, mostly on PCs with many startup apps or a slow drive."
+      },
+      "labels": {
+        "on": "Off",
+        "off": "On"
       }
     },
     {
       "id": "itm-bf7fcef440",
       "type": "registry",
-      "name": "Show detailed sign-in and shutdown messages",
+      "name": "Sign-in and shutdown messages",
       "category": "Startup and sign-in",
       "requires": "none",
-      "notes": "Shows what Windows is doing during sign-in, sign-out, startup and shutdown.",
+      "notes": "The step that is running, or just \"Please wait\".",
       "ops": [
         {
           "action": "set",
@@ -2439,21 +2637,25 @@
         }
       ],
       "details": {
-        "does": "Replaces general messages such as \"Please wait\" with the step that is running, for example \"Applying user settings\".",
+        "does": "Detailed replaces general messages such as \"Please wait\" with the step that is running, for example \"Applying user settings\".",
         "on": "Detailed messages are shown.",
         "off": "General messages are shown.",
-        "default": "General messages.",
+        "default": "Standard.",
         "works": "Windows 10 and 11.",
         "effects": "Affects every user of this PC. Useful for finding out what makes sign-in or shutdown slow. Quick steps may pass too fast to read."
+      },
+      "labels": {
+        "on": "Detailed",
+        "off": "Standard"
       }
     },
     {
       "id": "itm-e3ab7e25d6",
       "type": "registry",
-      "name": "Turn off Recall and Click to Do",
+      "name": "Recall and Click to Do",
       "category": "Privacy",
       "requires": "reboot",
-      "notes": "Keeps Recall and Click to Do turned off.",
+      "notes": "Screen snapshots you can search, and suggestions for what is on screen.",
       "ops": [
         {
           "action": "set",
@@ -2495,21 +2697,25 @@
         }
       ],
       "details": {
-        "does": "Recall saves regular snapshots of your screen so you can search them, and Click to Do suggests actions for what is on screen. This uses the Windows policies that turn both off.",
+        "does": "Recall saves regular snapshots of your screen so you can search them, and Click to Do suggests actions for what is on screen. Off uses the Windows policies that turn both off.",
         "on": "Recall and Click to Do are not available.",
         "off": "You can choose to use them.",
         "default": "Recall is off until you turn it on.",
         "works": "Windows 11 24H2 and later on Copilot+ PCs. Other PCs do not have these features, so it changes nothing there.",
         "effects": "Affects every user of this PC. If Recall is already in use, turning it off this way also deletes its saved snapshots."
+      },
+      "labels": {
+        "on": "Off",
+        "off": "Allowed"
       }
     },
     {
       "id": "itm-896f7dacf1",
       "type": "registry",
-      "name": "Turn off the advertising ID and tailored experiences",
+      "name": "Advertising ID and tailored experiences",
       "category": "Privacy",
       "requires": "none",
-      "notes": "Stops apps using your advertising ID, and stops tips based on your diagnostic data.",
+      "notes": "Ads based on your app use, and tips based on your diagnostic data.",
       "ops": [
         {
           "action": "set",
@@ -2543,21 +2749,25 @@
         }
       ],
       "details": {
-        "does": "Windows gives each account an ID that apps can use to show targeted ads. It can also use diagnostic data to personalize tips and offers. This turns off both.",
+        "does": "Windows gives each account an ID that apps can use to show targeted ads. It can also use diagnostic data to personalize tips and offers.",
         "on": "Both are off.",
         "off": "Both are on.",
         "default": "Depends on the choices made when Windows was set up.",
         "works": "Windows 10 and 11.",
         "effects": "Affects your account only. You still see ads, but they are not based on this ID. Same as two switches in Settings > Privacy & security."
+      },
+      "labels": {
+        "on": "Off",
+        "off": "On"
       }
     },
     {
       "id": "itm-f93c633b3b",
       "type": "registry",
-      "name": "Show technical details on blue screens",
-      "category": "System and power",
+      "name": "Technical details on blue screens",
+      "category": "System",
       "requires": "reboot",
-      "notes": "Adds the technical values to the blue screen.",
+      "notes": "The four stop-code values, which help when you look up a crash.",
       "ops": [
         {
           "action": "set",
@@ -2581,15 +2791,19 @@
         "default": "Only the stop code.",
         "works": "Windows 10 and 11.",
         "effects": "Changes only what the screen shows, not how Windows handles the crash."
+      },
+      "labels": {
+        "on": "Shown",
+        "off": "Hidden"
       }
     },
     {
       "id": "itm-d31a9f53e2",
       "type": "registry",
-      "name": "Allow file paths over 260 characters",
-      "category": "System and power",
+      "name": "File paths over 260 characters",
+      "category": "System",
       "requires": "reboot",
-      "notes": "Lets apps use file paths longer than 260 characters.",
+      "notes": "For apps that support longer paths.",
       "ops": [
         {
           "action": "set",
@@ -2609,21 +2823,25 @@
         }
       ],
       "details": {
-        "does": "Windows normally limits the full path of a file to 260 characters, which deeply nested folders can exceed. This removes the limit for apps that support it.",
+        "does": "Windows normally limits the full path of a file to 260 characters, which deeply nested folders can exceed. Allowed removes the limit for apps that support it.",
         "on": "Supporting apps can use long paths.",
         "off": "The 260-character limit applies.",
-        "default": "The limit applies.",
+        "default": "Not allowed.",
         "works": "Windows 10 version 1607 and later, and Windows 11.",
         "effects": "Affects every user of this PC. Only apps built for long paths benefit. File Explorer and some older apps still have the limit, so they may not open or delete files that others created."
+      },
+      "labels": {
+        "on": "Allowed",
+        "off": "Not allowed"
       }
     },
     {
       "id": "itm-146ba0128a",
       "type": "registry",
-      "name": "Turn off Fast Startup",
-      "category": "System and power",
+      "name": "Fast Startup",
+      "category": "Power",
       "requires": "none",
-      "notes": "Makes Shut down turn the PC off completely.",
+      "notes": "Saves part of Windows to disk at shutdown, so the next start is quicker.",
       "ops": [
         {
           "action": "set",
@@ -2643,13 +2861,421 @@
         }
       ],
       "details": {
-        "does": "With Fast Startup, shutting down saves part of Windows to disk so that the next start is quicker. This turns it off, so every start is a fresh one.",
+        "does": "With Fast Startup on, Shut down does not turn Windows off completely: it saves part of it to disk so that the next start is quicker. With it off, every start is a fresh one.",
         "on": "Shut down is a full shutdown.",
-        "off": "Shut down uses Fast Startup.",
-        "default": "Fast Startup is on where hibernation is available.",
+        "off": "Shut down saves part of Windows for a quicker start.",
+        "default": "On, where hibernation is available.",
         "works": "Windows 10 and 11.",
-        "effects": "Starting up can take a little longer. It can fix problems with devices, dual booting or drives that stay locked after a shutdown. Restart always does a full restart."
+        "effects": "Off makes starting up a little slower. It can fix problems with devices, dual booting or drives that stay locked after a shutdown. Restart always does a full restart. Hibernating works either way."
+      },
+      "labels": {
+        "on": "Off",
+        "off": "On"
       }
+    },
+    {
+      "id": "itm-hib-enable",
+      "type": "power",
+      "name": "Hibernation",
+      "category": "Power",
+      "requires": "none",
+      "notes": "Saves your open work to disk and turns the PC off. Needed by the other hibernate settings.",
+      "labels": {
+        "on": "On",
+        "off": "Off"
+      },
+      "details": {
+        "does": "Turns the Windows hibernation feature on or off. Hibernating writes everything that is open to the disk and turns the power off, so it uses no power and survives a power cut.",
+        "on": "The PC can hibernate.",
+        "off": "The PC cannot hibernate, and Fast Startup does not work either.",
+        "default": "Usually on where the PC supports it; to see it for this PC, run powercfg /a in a terminal.",
+        "works": "Windows 10 and 11, on PCs whose firmware supports it.",
+        "effects": "Windows reserves a hidden file on drive C for it, often about 40% of the size of your memory. This is not a registry value: it uses the powercfg command of Windows and works straight away. Virtual machines may turn it off again at every restart. Affects every user of this PC."
+      },
+      "ops": [
+        {
+          "action": "hibernate",
+          "on": true
+        }
+      ],
+      "offOps": [
+        {
+          "action": "hibernate",
+          "on": false
+        }
+      ]
+    },
+    {
+      "id": "itm-hib-menu",
+      "type": "registry",
+      "name": "Hibernate in the power menu",
+      "category": "Power",
+      "requires": "explorer",
+      "notes": "Adds Hibernate to the power button in Start and on the sign-in screen.",
+      "labels": {
+        "on": "Shown",
+        "off": "Windows default"
+      },
+      "details": {
+        "does": "Windows leaves Hibernate out of the power menu unless you turn it on in Control Panel.",
+        "on": "Hibernate is in the power menu.",
+        "off": "The choice in Control Panel > Power Options counts.",
+        "default": "Not shown.",
+        "works": "Windows 10 and 11.",
+        "effects": "Needs \"Hibernation\" to be on. Stored as a policy. Affects every user of this PC."
+      },
+      "ops": [
+        {
+          "action": "set",
+          "path": "HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\Explorer",
+          "name": "ShowHibernateOption",
+          "kind": "DWord",
+          "data": 1
+        }
+      ],
+      "offOps": [
+        {
+          "action": "deleteValue",
+          "path": "HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\Explorer",
+          "name": "ShowHibernateOption"
+        }
+      ]
+    },
+    {
+      "id": "itm-hib-nosleep",
+      "type": "registry",
+      "name": "Sleep in the power menu",
+      "category": "Power",
+      "requires": "explorer",
+      "notes": "Removes Sleep from the power button in Start and on the sign-in screen.",
+      "labels": {
+        "on": "Hidden",
+        "off": "Windows default"
+      },
+      "details": {
+        "does": "Takes Sleep out of the power menu, so you cannot choose it by mistake.",
+        "on": "Sleep is not in the power menu.",
+        "off": "The choice in Control Panel > Power Options counts.",
+        "default": "Shown.",
+        "works": "Windows 10 and 11.",
+        "effects": "Only removes the choice from the menu. To stop the PC from sleeping at all, use \"Sleep\". Stored as a policy. Affects every user of this PC."
+      },
+      "ops": [
+        {
+          "action": "set",
+          "path": "HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\Explorer",
+          "name": "ShowSleepOption",
+          "kind": "DWord",
+          "data": 0
+        }
+      ],
+      "offOps": [
+        {
+          "action": "deleteValue",
+          "path": "HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\Explorer",
+          "name": "ShowSleepOption"
+        }
+      ]
+    },
+    {
+      "id": "itm-hib-power",
+      "type": "registry",
+      "name": "Pressing the power button",
+      "category": "Power",
+      "requires": "reboot",
+      "notes": "What the power button on the PC itself does.",
+      "labels": {
+        "on": "Hibernate",
+        "off": "Power plan"
+      },
+      "details": {
+        "does": "Decides what a short press of the power button on the PC does.",
+        "on": "The PC hibernates.",
+        "off": "The power plan decides.",
+        "default": "Sleep or shut down, depending on the PC.",
+        "works": "Windows 10 and 11.",
+        "effects": "Holding the button still forces the PC off. Needs \"Hibernation\" to be on. Stored as a Windows policy: it counts for every power plan, stays when you change plans, and Windows shows the option greyed out. Works on plugged in and on battery."
+      },
+      "ops": [
+        {
+          "action": "set",
+          "path": "HKLM\\SOFTWARE\\Policies\\Microsoft\\Power\\PowerSettings\\7648efa3-dd9c-4e3e-b566-50f929386280",
+          "name": "ACSettingIndex",
+          "kind": "DWord",
+          "data": 2
+        },
+        {
+          "action": "set",
+          "path": "HKLM\\SOFTWARE\\Policies\\Microsoft\\Power\\PowerSettings\\7648efa3-dd9c-4e3e-b566-50f929386280",
+          "name": "DCSettingIndex",
+          "kind": "DWord",
+          "data": 2
+        }
+      ],
+      "offOps": [
+        {
+          "action": "deleteValue",
+          "path": "HKLM\\SOFTWARE\\Policies\\Microsoft\\Power\\PowerSettings\\7648efa3-dd9c-4e3e-b566-50f929386280",
+          "name": "ACSettingIndex"
+        },
+        {
+          "action": "deleteValue",
+          "path": "HKLM\\SOFTWARE\\Policies\\Microsoft\\Power\\PowerSettings\\7648efa3-dd9c-4e3e-b566-50f929386280",
+          "name": "DCSettingIndex"
+        }
+      ]
+    },
+    {
+      "id": "itm-hib-button",
+      "type": "registry",
+      "name": "Pressing the sleep button",
+      "category": "Power",
+      "requires": "reboot",
+      "notes": "What the sleep key or button does, on keyboards that have one.",
+      "labels": {
+        "on": "Hibernate",
+        "off": "Power plan"
+      },
+      "details": {
+        "does": "Decides what the sleep key (often a moon) does.",
+        "on": "The PC hibernates.",
+        "off": "The power plan decides.",
+        "default": "Sleep.",
+        "works": "Windows 10 and 11.",
+        "effects": "Needs \"Hibernation\" to be on. Stored as a Windows policy: it counts for every power plan, stays when you change plans, and Windows shows the option greyed out. Works on plugged in and on battery."
+      },
+      "ops": [
+        {
+          "action": "set",
+          "path": "HKLM\\SOFTWARE\\Policies\\Microsoft\\Power\\PowerSettings\\96996bc0-ad50-47ec-923b-6f41874dd9eb",
+          "name": "ACSettingIndex",
+          "kind": "DWord",
+          "data": 2
+        },
+        {
+          "action": "set",
+          "path": "HKLM\\SOFTWARE\\Policies\\Microsoft\\Power\\PowerSettings\\96996bc0-ad50-47ec-923b-6f41874dd9eb",
+          "name": "DCSettingIndex",
+          "kind": "DWord",
+          "data": 2
+        }
+      ],
+      "offOps": [
+        {
+          "action": "deleteValue",
+          "path": "HKLM\\SOFTWARE\\Policies\\Microsoft\\Power\\PowerSettings\\96996bc0-ad50-47ec-923b-6f41874dd9eb",
+          "name": "ACSettingIndex"
+        },
+        {
+          "action": "deleteValue",
+          "path": "HKLM\\SOFTWARE\\Policies\\Microsoft\\Power\\PowerSettings\\96996bc0-ad50-47ec-923b-6f41874dd9eb",
+          "name": "DCSettingIndex"
+        }
+      ]
+    },
+    {
+      "id": "itm-hib-lid",
+      "type": "registry",
+      "name": "Closing the lid",
+      "category": "Power",
+      "requires": "reboot",
+      "notes": "What a laptop does when you close it.",
+      "labels": {
+        "on": "Hibernate",
+        "off": "Power plan"
+      },
+      "details": {
+        "does": "Decides what happens when you close the lid of a laptop.",
+        "on": "The laptop hibernates.",
+        "off": "The power plan decides.",
+        "default": "Sleep.",
+        "works": "Windows 10 and 11.",
+        "effects": "Also when it is plugged in or connected to an external screen. Opening the lid does not start it again on every laptop: press the power button. Needs \"Hibernation\" to be on. Stored as a Windows policy: it counts for every power plan, stays when you change plans, and Windows shows the option greyed out. Works on plugged in and on battery."
+      },
+      "ops": [
+        {
+          "action": "set",
+          "path": "HKLM\\SOFTWARE\\Policies\\Microsoft\\Power\\PowerSettings\\5ca83367-6e45-459f-a27b-476b1d01c936",
+          "name": "ACSettingIndex",
+          "kind": "DWord",
+          "data": 2
+        },
+        {
+          "action": "set",
+          "path": "HKLM\\SOFTWARE\\Policies\\Microsoft\\Power\\PowerSettings\\5ca83367-6e45-459f-a27b-476b1d01c936",
+          "name": "DCSettingIndex",
+          "kind": "DWord",
+          "data": 2
+        }
+      ],
+      "offOps": [
+        {
+          "action": "deleteValue",
+          "path": "HKLM\\SOFTWARE\\Policies\\Microsoft\\Power\\PowerSettings\\5ca83367-6e45-459f-a27b-476b1d01c936",
+          "name": "ACSettingIndex"
+        },
+        {
+          "action": "deleteValue",
+          "path": "HKLM\\SOFTWARE\\Policies\\Microsoft\\Power\\PowerSettings\\5ca83367-6e45-459f-a27b-476b1d01c936",
+          "name": "DCSettingIndex"
+        }
+      ]
+    },
+    {
+      "id": "itm-hib-idle",
+      "type": "registry",
+      "name": "After 30 minutes without use",
+      "category": "Power",
+      "requires": "reboot",
+      "notes": "Hibernates a PC nobody is using, instead of letting it sleep.",
+      "labels": {
+        "on": "Hibernate",
+        "off": "Power plan"
+      },
+      "details": {
+        "does": "Turns off sleeping after a while and hibernates after 30 minutes instead.",
+        "on": "The PC hibernates after 30 minutes without use.",
+        "off": "The power plan decides.",
+        "default": "Sleep after a time that depends on the PC.",
+        "works": "Windows 10 and 11.",
+        "effects": "Do not use this on a PC that has to stay on, such as a server, a lab PC or one you connect to from elsewhere. For another time, edit the two Hibernate values, in seconds. Needs \"Hibernation\" to be on. Stored as a Windows policy: it counts for every power plan, stays when you change plans, and Windows shows the option greyed out. Works on plugged in and on battery."
+      },
+      "ops": [
+        {
+          "action": "set",
+          "path": "HKLM\\SOFTWARE\\Policies\\Microsoft\\Power\\PowerSettings\\29f6c1db-86da-48c5-9fdb-f2b67b1f44da",
+          "name": "ACSettingIndex",
+          "kind": "DWord",
+          "data": 0
+        },
+        {
+          "action": "set",
+          "path": "HKLM\\SOFTWARE\\Policies\\Microsoft\\Power\\PowerSettings\\29f6c1db-86da-48c5-9fdb-f2b67b1f44da",
+          "name": "DCSettingIndex",
+          "kind": "DWord",
+          "data": 0
+        },
+        {
+          "action": "set",
+          "path": "HKLM\\SOFTWARE\\Policies\\Microsoft\\Power\\PowerSettings\\9d7815a6-7ee4-497e-8888-515a05f02364",
+          "name": "ACSettingIndex",
+          "kind": "DWord",
+          "data": 1800
+        },
+        {
+          "action": "set",
+          "path": "HKLM\\SOFTWARE\\Policies\\Microsoft\\Power\\PowerSettings\\9d7815a6-7ee4-497e-8888-515a05f02364",
+          "name": "DCSettingIndex",
+          "kind": "DWord",
+          "data": 1800
+        }
+      ],
+      "offOps": [
+        {
+          "action": "deleteValue",
+          "path": "HKLM\\SOFTWARE\\Policies\\Microsoft\\Power\\PowerSettings\\29f6c1db-86da-48c5-9fdb-f2b67b1f44da",
+          "name": "ACSettingIndex"
+        },
+        {
+          "action": "deleteValue",
+          "path": "HKLM\\SOFTWARE\\Policies\\Microsoft\\Power\\PowerSettings\\29f6c1db-86da-48c5-9fdb-f2b67b1f44da",
+          "name": "DCSettingIndex"
+        },
+        {
+          "action": "deleteValue",
+          "path": "HKLM\\SOFTWARE\\Policies\\Microsoft\\Power\\PowerSettings\\9d7815a6-7ee4-497e-8888-515a05f02364",
+          "name": "ACSettingIndex"
+        },
+        {
+          "action": "deleteValue",
+          "path": "HKLM\\SOFTWARE\\Policies\\Microsoft\\Power\\PowerSettings\\9d7815a6-7ee4-497e-8888-515a05f02364",
+          "name": "DCSettingIndex"
+        }
+      ]
+    },
+    {
+      "id": "itm-hib-altf4",
+      "type": "registry",
+      "name": "Default choice in the Alt+F4 window",
+      "category": "Power",
+      "requires": "signout",
+      "notes": "What is selected when you press Alt+F4 on the desktop.",
+      "labels": {
+        "on": "Hibernate",
+        "off": "Windows default"
+      },
+      "details": {
+        "does": "Pressing Alt+F4 on the desktop opens the Shut Down Windows window. This picks the choice it starts with.",
+        "on": "Hibernate is selected.",
+        "off": "Windows picks, usually Shut down.",
+        "default": "Shut down.",
+        "works": "Windows 10 and 11.",
+        "effects": "Windows can select something else while an update is waiting. Needs \"Hibernation\" to be on. Stored as a policy, for your account."
+      },
+      "ops": [
+        {
+          "action": "set",
+          "path": "HKCU\\SOFTWARE\\Policies\\Microsoft\\Windows\\Explorer",
+          "name": "PowerButtonAction",
+          "kind": "DWord",
+          "data": 64
+        }
+      ],
+      "offOps": [
+        {
+          "action": "deleteValue",
+          "path": "HKCU\\SOFTWARE\\Policies\\Microsoft\\Windows\\Explorer",
+          "name": "PowerButtonAction"
+        }
+      ]
+    },
+    {
+      "id": "itm-hib-s3",
+      "type": "registry",
+      "name": "Sleep",
+      "category": "Power",
+      "requires": "reboot",
+      "notes": "Stops the PC from sleeping at all, whatever asks for it.",
+      "labels": {
+        "on": "Blocked",
+        "off": "Allowed"
+      },
+      "details": {
+        "does": "Takes away the sleep state in which the memory stays powered (S3), so hibernating is the only one left.",
+        "on": "The PC cannot sleep.",
+        "off": "The PC can sleep.",
+        "default": "Allowed.",
+        "works": "PCs that use S3 sleep. Laptops with Modern Standby (S0) do not follow it: use the other hibernate settings there.",
+        "effects": "To see which kind your PC has, run powercfg /a in a terminal. Stored as a Windows policy: it counts for every power plan, stays when you change plans, and Windows shows the option greyed out. Works on plugged in and on battery."
+      },
+      "ops": [
+        {
+          "action": "set",
+          "path": "HKLM\\SOFTWARE\\Policies\\Microsoft\\Power\\PowerSettings\\abfc2519-3608-4c2a-94ea-171b0ed546ab",
+          "name": "ACSettingIndex",
+          "kind": "DWord",
+          "data": 0
+        },
+        {
+          "action": "set",
+          "path": "HKLM\\SOFTWARE\\Policies\\Microsoft\\Power\\PowerSettings\\abfc2519-3608-4c2a-94ea-171b0ed546ab",
+          "name": "DCSettingIndex",
+          "kind": "DWord",
+          "data": 0
+        }
+      ],
+      "offOps": [
+        {
+          "action": "deleteValue",
+          "path": "HKLM\\SOFTWARE\\Policies\\Microsoft\\Power\\PowerSettings\\abfc2519-3608-4c2a-94ea-171b0ed546ab",
+          "name": "ACSettingIndex"
+        },
+        {
+          "action": "deleteValue",
+          "path": "HKLM\\SOFTWARE\\Policies\\Microsoft\\Power\\PowerSettings\\abfc2519-3608-4c2a-94ea-171b0ed546ab",
+          "name": "DCSettingIndex"
+        }
+      ]
     }
   ],
   "profiles": [
@@ -2675,6 +3301,22 @@
       "items": [
         "itm-sample01",
         "itm-sample02"
+      ],
+      "off": []
+    },
+    {
+      "id": "prf-hibernate",
+      "name": "Hibernate instead of sleep",
+      "description": "Hibernate wherever Windows offers sleep. Add \"After 30 minutes without use\" only on a PC that may turn itself off.",
+      "items": [
+        "itm-hib-enable",
+        "itm-hib-menu",
+        "itm-hib-nosleep",
+        "itm-hib-power",
+        "itm-hib-button",
+        "itm-hib-lid",
+        "itm-hib-altf4",
+        "itm-hib-s3"
       ],
       "off": []
     }
@@ -2724,7 +3366,8 @@
       "Privacy",
       "Remote access",
       "Office and OneDrive",
-      "System and power"
+      "Power",
+      "System"
     ]
   }
 }

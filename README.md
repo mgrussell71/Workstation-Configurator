@@ -78,16 +78,18 @@ at the same moment, OneDrive will create a conflict copy; pick one and delete th
 ## Using it
 
 **Library**: every saved setting ("item"), in groups such as *Taskbar* and *File Explorer: view*.
-- Click an item to open its **details**: what it does, what On and Off mean, the Windows default, the versions it
+- Click an item to open its **details**: what it does, what each state means, the Windows default, the versions it
   works on, things to know, and whether it needs a restart or administrator rights. The exact registry values are
   in a second drop-down below.
-- Items are **toggles**: each has an **On** state (what the item does) and usually an **Off** state (the reverse,
-  normally the Windows default). The **On | Off** switch on a row applies that state straight away.
-- **Check status**: compares each item with this PC, read-only. It also runs by itself when the app opens. Toggles show **On**, **Off** or **Custom**
-  (neither); items without an Off state show Applied / Partly applied / Not applied.
-- **Apply selected**: writes the selected items (On, or Off where the chosen profile says so). **Turn off selected**
-  applies their Off state. The values they replace are saved first.
-- **Undo selected**: restores the values from before the item was first applied on this PC (whether On or Off).
+- Items are named after the part of Windows they change, and most have **two states** in words that say what Windows does:
+  *Fast Startup* is **On** or **Off**, *Task View button* **Shown** or **Hidden**, *Taskbar alignment* **Left** or **Center**. The switch on
+  a row applies that state straight away. Each row also says what **Apply selected** would set.
+- **Check status**: compares each item with this PC, read-only. It also runs by itself when the app opens. The row shows the state this PC
+  has now, **Not set** (nothing is stored, so Windows uses its default) or **Custom** (something else). A tick means it is
+  already as Apply would set it. Items without a reverse show Applied / Partly applied / Not applied.
+- **Apply selected**: sets each selected item as its row says. **Reverse selected** sets them to their other state, usually the Windows
+  default. The values they replace are saved first.
+- **Undo selected**: restores the values from before the item was first applied on this PC, whichever state that was.
 - After applying, the app tells you if Explorer needs a restart (one click), or if you need to sign out or reboot.
 - Pick a **profile** at the top to see only that profile's items; *Select: not yet applied* then *Apply* is the
   quickest way to set up a new PC.
@@ -137,13 +139,15 @@ Saved Games, Links, Contacts, Searches) to one place, such as a folder in OneDri
 - Open a new command prompt afterwards; windows that are already open keep the old PATH.
 
 **Profiles**: named subsets of the library (e.g. *Work laptop*, *Home desktop*, *VM*). For each toggle a profile
-can apply On or Off.
+can apply either state.
 
 **Export / Import**: move your whole configuration to another copy of this tool.
 - **Export to a file** saves the whole library (registry and power settings, PATH additions, folder redirections), the profiles and the
-  folder root to one `.json` file. It can also add a profile, *As set on <PC>*, with what is On and Off on this PC now.
+  folder root to one `.json` file. It can also add a profile, *As set on <PC>*, with how this PC is set now.
 - **Import** shows what is in the file before anything changes. **Add to my library** brings in what is new; where the file and your library
   differ, yours stays unless you tick it. **Replace my library** makes it a copy of the file.
+- **Compare with the app's own settings** does the same with the settings that come with the app. After an update that adds settings or
+  improves their wording, the Library offers this once; items you changed yourself are left unticked.
 - Importing changes only the library. To set up the PC, pick the profile in the Library, then *Select: not yet applied* and *Apply selected*.
 - Your library is copied to `machines\<PC>-<id>\library\` first (the 10 newest are kept). Import such a copy to go back.
 - The file is readable text and can hold your PC's name, folder names and paths. Undo data and logs are not in it.
@@ -156,10 +160,11 @@ can apply On or Off.
 {
   "id": "itm-1a2b3c4d5e",
   "type": "registry",
-  "name": "Show file extensions",
+  "name": "File name extensions",
   "category": "File Explorer: view",
   "requires": "explorer",            // none | explorer | signout | reboot
   "notes": "",                       // one-line summary shown in the list
+  "labels": { "on": "Shown", "off": "Hidden" },   // optional: the words for the two states; without it, On and Off
   "details": {                       // optional: the text shown when the item is opened; all fields optional
     "does": "", "on": "", "off": "", "default": "", "works": "", "effects": ""
   },
@@ -168,9 +173,10 @@ can apply On or Off.
     { "action": "deleteValue", "path": "HKCU\\...", "name": "Something" },
     { "action": "deleteKey",   "path": "HKCU\\Software\\OldThing" },
     { "action": "createKey",   "path": "HKCU\\Software\\NewThing" },
-    { "action": "power", "subgroup": "238c9fa8-...", "setting": "7bc4a2f9-...", "label": "Sleep > ...", "ac": 0, "dc": 0 }
+    { "action": "power", "subgroup": "238c9fa8-...", "setting": "7bc4a2f9-...", "label": "Sleep > ...", "ac": 0, "dc": 0 },
+    { "action": "hibernate", "on": true }   // powercfg /hibernate on
   ],
-  "offOps": [                        // optional: the Off (reverse) state, same op format
+  "offOps": [                        // optional: the reverse, same op format
     { "action": "set", "path": "HKCU\\Software\\...\\Advanced", "name": "HideFileExt", "kind": "DWord", "data": 1 }
   ]
 }
@@ -183,7 +189,7 @@ can apply On or Off.
 Groups are listed in the order given by `settings.categoryOrder` (an array of category names); any others follow
 alphabetically.
 
-A profile lists its item ids in `items`; ids also listed in `off` are applied in their Off state.
+A profile lists its item ids in `items`; ids also listed in `off` are applied in their reverse state.
 
 `power` ops set a power setting in the plan that is **active when you apply** (like `powercfg ... SCHEME_CURRENT`)
 and take effect immediately. `subgroup` / `setting` are GUIDs or powercfg aliases; `ac` (plugged in) and `dc`

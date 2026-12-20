@@ -248,3 +248,57 @@ function Restore-WcPowerUndoEntry {
     [WcPower.Api]::Write($scheme, [Guid]$Entry.subgroup, [Guid]$Entry.setting, $false, (ConvertTo-WcUInt32 $Entry.dc))
     if ([WcPower.Api]::GetActiveScheme() -eq $scheme) { [WcPower.Api]::SetActiveScheme($scheme) }
 }
+
+# ---------------------------------------------------------------- hibernation on or off
+# Operation (op) shape: { action: 'hibernate', on: true }
+# It is not a registry value: setting HibernateEnabled alone did nothing in a test VM with Windows 11 25H2, because it does
+# not make the hibernation file. powercfg is Microsoft's documented way. The state is read from Windows, not the registry.
+# (VMware guests lose hibernation at every restart, also with powercfg, so staying on can only be tested on a real PC.)
+
+function Get-WcHibernation {
+    Initialize-WcPower
+    $c = [WcPower.Api]::Capabilities()
+    $k = (Get-WcBaseKey 'HKLM').OpenSubKey('SYSTEM\CurrentControlSet\Control\Power')
+    try {
+        return [ordered]@{ supported = [bool]$c[6]; on = [bool]($c[6] -and $c[8]); size = [int]$k.GetValue('HiberFileSizePercent', 0); reduced = ([int]$k.GetValue('HiberFileType', 2) -eq 1) }
+    } finally { $k.Close() }
+}
+
+function Invoke-WcPowercfg {
+    param([string[]]$Arguments)
+    $ErrorActionPreference = 'Continue'
+    $out = & "$env:SystemRoot\System32\powercfg.exe" @Arguments 2>&1 | ForEach-Object { "$_" }
+    if ($LASTEXITCODE -ne 0) { throw "Windows refused: $((@($out) -join ' ').Trim())" }
+}
+
+function Test-WcHibernateOp {
+    param($Op)
+    $h = Get-WcHibernation
+    $cur = [ordered]@{ hibernate = $true; on = $h.on }
+    if ($h.on -eq [bool]$Op.on) { return New-WcOpStatus 'match' $cur '' }
+    return New-WcOpStatus 'differs' $cur $(if ($h.supported) { '' } else { 'This PC does not support hibernation' })
+}
+
+function Invoke-WcHibernateOp {
+    param($Op)
+    $h = Get-WcHibernation
+    if ($h.on -eq [bool]$Op.on) { return }
+    if (-not $h.supported) { throw 'This PC does not support hibernation. Run powercfg /a in a terminal to see why.' }
+    Invoke-WcPowercfg @('/hibernate', $(if ($Op.on) { 'on' } else { 'off' }))
+    if ((Get-WcHibernation).on -ne [bool]$Op.on) { throw 'Windows accepted the change, but hibernation did not change.' }
+}
+
+function New-WcHibernateUndoEntry {
+    $h = Get-WcHibernation
+    return [ordered]@{ sig = 'hibernate'; type = 'hibernate'; path = 'Hibernation'; name = ''; on = $h.on; size = $h.size; reduced = $h.reduced }
+}
+
+function Restore-WcHibernateUndoEntry {
+    param($Entry)
+    Invoke-WcHibernateOp ([pscustomobject]@{ on = [bool]$Entry.on })
+    if (-not $Entry.on) { return }
+    # Turning hibernation off forgets the size of its file.
+    $h = Get-WcHibernation
+    if ($Entry.reduced -and -not $h.reduced) { Invoke-WcPowercfg @('/hibernate', '/type', 'reduced') }
+    elseif ([int]$Entry.size -ge 40 -and [int]$Entry.size -ne $h.size) { Invoke-WcPowercfg @('/hibernate', '/size', [string][int]$Entry.size) }
+}

@@ -165,6 +165,7 @@ function Format-WcOp($Op) {
             $what = if ($Op.label) { $Op.label } else { "$($Op.subgroup) $($Op.setting)" }
             return "power (active plan) $what $($parts -join ' ')"
         }
+        'hibernate' { return "turn hibernation $(if ($Op.on) { 'on' } else { 'off' })" }
         'folder' { return "redirect folder $($Op.folder) -> $($Op.path)" }
         'path' { return "$($Op.mode) $($Op.dir) ($(if ($Op.scope -eq 'machine') { 'System' } else { 'User' }) PATH)" }
         default { return "$($Op.action) $($Op.path)" }
@@ -702,6 +703,7 @@ function Invoke-WcRequest($Ctx) {
                 else { Send-WcBytes $res 200 ([IO.File]::ReadAllBytes($file)) 'text/plain; charset=utf-8' }
             }
             'GET /api/update/check' { Send-WcJson $res 200 (Get-WcUpdateStatus $AppRoot $StateDir ([string]$req.QueryString['mode'])) }
+            'GET /api/starter' { Send-WcBytes $res 200 ([IO.File]::ReadAllBytes($StarterFile)) 'application/json; charset=utf-8' }
             'GET /api/update/settings' { Send-WcJson $res 200 @{ auto = (Read-WcUpdateState $StateDir).auto } }
             'POST /api/update/settings' { Send-WcJson $res 200 (Set-WcUpdateSettings $StateDir $body) }
             'POST /api/update/apply' {

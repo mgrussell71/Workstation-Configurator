@@ -367,6 +367,11 @@
           cur = null;
           continue;
         }
+        if (op.action === 'hibernate') {
+          lines.push('; Hibernation - not applied by this file. Run in an admin prompt:', ';   powercfg /hibernate ' + (op.on ? 'on' : 'off'));
+          cur = null;
+          continue;
+        }
         if (op.action === 'folder') {
           // Folder targets depend on each PC (user profile, OneDrive, PC name), so a .reg file cannot hold them.
           lines.push('; Folder redirection - not applied by this file. Use Workstation Configurator (Folders tab):');

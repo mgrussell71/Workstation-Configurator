@@ -8,7 +8,7 @@
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
   const KINDS = ['String', 'ExpandString', 'MultiString', 'DWord', 'QWord', 'Binary', 'None'];
-  const ACTIONS = { set: 'Set value', deleteValue: 'Delete value', deleteKey: 'Delete key', createKey: 'Create key', power: 'Power setting' };
+  const ACTIONS = { set: 'Set value', deleteValue: 'Delete value', deleteKey: 'Delete key', createKey: 'Create key', power: 'Power setting', hibernate: 'Hibernation' };
   // User folders that can be redirected (key = the folder op's "folder"; label = also the default name under the profile).
   const FOLDERS = [['Desktop', 'Desktop'], ['Documents', 'Documents'], ['Downloads', 'Downloads'], ['Pictures', 'Pictures'], ['Music', 'Music'],
     ['Videos', 'Videos'], ['Favorites', 'Favorites'], ['SavedGames', 'Saved Games'], ['Links', 'Links'], ['Contacts', 'Contacts'], ['Searches', 'Searches']];
@@ -165,6 +165,9 @@
       if (it.offOps !== undefined && !Array.isArray(it.offOps)) delete it.offOps;
       if (!it.name) it.name = 'Untitled';
       if (it.details !== undefined && (!it.details || typeof it.details !== 'object' || Array.isArray(it.details))) delete it.details;
+      // The items this text names were renamed.
+      if (it.type === 'folder' && it.details && typeof it.details.effects === 'string') it.details.effects = it.details.effects.replace(/"Remove (\w+) from This PC"/, '"$1 under This PC"');
+      if (it.labels !== undefined && !Transfer.cleanLabels(it.labels)) delete it.labels;
     }
     for (const p of out.profiles) {
       if (!p.id) p.id = newProfileId();
@@ -174,7 +177,11 @@
     if (!Array.isArray(out.settings.snapshotRoots)) out.settings.snapshotRoots = DEFAULT_ROOTS.slice();
     if (!Array.isArray(out.settings.snapshotExcludes)) out.settings.snapshotExcludes = DEFAULT_EXCLUDES.slice();
     if (typeof out.settings.folderRoot !== 'string') out.settings.folderRoot = '';
+    if (typeof out.settings.starterSeen !== 'string') out.settings.starterSeen = '';
     if (!Array.isArray(out.settings.categoryOrder)) out.settings.categoryOrder = [];
+    // This group was split in two; keep its place.
+    const was = out.settings.categoryOrder.indexOf('System and power');
+    if (was >= 0) out.settings.categoryOrder.splice(was + 1, 0, ...['Power', 'System'].filter(x => !out.settings.categoryOrder.includes(x)));
     return out;
   }
 
@@ -227,14 +234,15 @@
   const firstLine = s => String(s || '').split('\n')[0];
   const opName = n => (n === '' || n == null ? '(Default)' : n);
   const isPower = o => o && o.action === 'power';
+  const isHib = o => o && o.action === 'hibernate';
   const isFolder = o => o && o.action === 'folder';
   const isFolderItem = it => it && (it.type === 'folder' || (it.ops || []).some(isFolder));
   const isPath = o => o && o.action === 'path';
   const isPathItem = it => it && (it.type === 'path' || (it.ops || []).some(isPath));
   const scopeLabel = s => (s === 'machine' ? 'System PATH' : 'User PATH');
   const folderLabel = key => (FOLDERS.find(f => f[0] === key) || [key, key])[1];
-  const hivesOf = ops => Array.from(new Set(ops.map(o => isPower(o) ? 'Power plan' : isFolder(o) ? 'User folder' : isPath(o) ? scopeLabel(o.scope) : String(o.path || '').split('\\')[0]))).join(', ');
-  const itemTypeOf = ops => (ops.some(isPath) ? 'path' : ops.some(isFolder) ? 'folder' : ops.some(isPower) ? 'power' : 'registry');
+  const hivesOf = ops => Array.from(new Set(ops.map(o => isPower(o) ? 'Power plan' : isHib(o) ? 'Windows' : isFolder(o) ? 'User folder' : isPath(o) ? scopeLabel(o.scope) : String(o.path || '').split('\\')[0]))).join(', ');
+  const itemTypeOf = ops => (ops.some(isPath) ? 'path' : ops.some(isFolder) ? 'folder' : ops.some(o => isPower(o) || isHib(o)) ? 'power' : 'registry');
   function fmtBytes(n) {
     n = Number(n) || 0;
     const u = ['bytes', 'KB', 'MB', 'GB', 'TB'];
@@ -266,11 +274,13 @@
   const DETAIL_FIELDS = [['does', 'What it does'], ['on', 'On'], ['off', 'Off'], ['default', 'Windows default'], ['works', 'Works on'], ['effects', 'Good to know']];
   const NEEDS = { none: 'Nothing. It takes effect straight away, or the next time the app or window opens.', explorer: 'Restart Explorer', signout: 'Sign out and back in', reboot: 'Restart the PC' };
   // Machine-wide keys need admin rights, and so do per-user policies: Windows lets users read those but not change them.
-  const isMachineWide = o => /^HK(LM|CR|U\\|CC)/i.test(o.path || '') || (isPath(o) && o.scope === 'machine');
+  const isMachineWide = o => /^HK(LM|CR|U\\|CC)/i.test(o.path || '') || (isPath(o) && o.scope === 'machine') || isHib(o);
   const needsAdmin = ops => ops.some(o => isMachineWide(o) || /^HKCU\\Software\\(Policies|Microsoft\\Windows\\CurrentVersion\\Policies)(\\|$)/i.test(o.path || ''));
   function detailsHtml(it) {
     const d = it.details || {};
-    const rows = DETAIL_FIELDS.filter(([k]) => d[k]).map(([k, label]) => [label, d[k]]);
+    const isState = k => k === 'on' || k === 'off', order = hasOff(it) ? stateOrder(it) : ['on'];
+    const rows = DETAIL_FIELDS.map(f => (isState(f[0]) ? [order[f[0] === 'on' ? 0 : 1]] : f)).filter(([k]) => d[k])
+      .map(([k, label]) => [isState(k) ? (hasOff(it) ? stateWord(it, k) : 'Result') : label, d[k]]);
     rows.push(['After applying', NEEDS[it.requires || 'none'] || it.requires]);
     rows.push(['Admin rights', needsAdmin(allOps(it)) ? 'Needed' : 'Not needed']);
     return '<dl class="details">' + rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('') + '</dl>';
@@ -278,11 +288,17 @@
   const profileById = id => state.config.profiles.find(p => p.id === id);
   const itemById = id => state.config.items.find(i => i.id === id);
 
-  // Toggles: item.ops is the On state, item.offOps (optional) the Off / reverse state.
+  // Toggles: item.ops is the state the item is for, item.offOps (optional) the reverse. In the code and the files they are
+  // called on and off. What people read is the item's own words (item.labels), which say what Windows does: the item
+  // "Fast Startup" turns it off, so its on state reads Off. Never show on or off without stateWord().
+  const stateWord = (it, w) => (w === 'custom' ? 'Custom' : (it && it.labels && it.labels[w]) || (w === 'off' ? 'Off' : 'On'));
+  const isLess = word => /^(off|hidden|not |none$|no |disabled|refused|blocked|windows default|power plan)/i.test(word);
+  // The order people expect: On before Off, Shown before Hidden.
+  const stateOrder = it => (isLess(stateWord(it, 'on')) && !isLess(stateWord(it, 'off')) ? ['off', 'on'] : ['on', 'off']);
   const hasOff = it => Array.isArray(it.offOps) && it.offOps.length > 0;
   const allOps = it => it.ops.concat(it.offOps || []);
   const opsFor = (it, which) => (which === 'off' ? it.offOps || [] : it.ops);
-  // The state an item should be in: Off if the profile shown in the Library sets it Off, otherwise On.
+  // The state an item should be in: the reverse if the profile shown in the Library says so, otherwise what it is for.
   function wantedState(it) {
     const p = profileById(state.profileId);
     return p && hasOff(it) && p.off.includes(it.id) ? 'off' : 'on';
@@ -347,6 +363,10 @@
           ${showSt ? `<td>${opStatusHtml(st.ops[i])}</td>` : ''}</tr>`;
         return;
       }
+      if (isHib(o)) {
+        h += `<tr><td><span class="act power">${esc(ACTIONS.hibernate)}</span></td><td class="path">Runs <code>powercfg /hibernate ${o.on ? 'on' : 'off'}</code></td><td></td><td>${o.on ? 'On' : 'Off'}</td>${showSt ? `<td>${opStatusHtml(st.ops[i])}</td>` : ''}</tr>`;
+        return;
+      }
       const isVal = o.action === 'set' || o.action === 'deleteValue';
       h += `<tr><td><span class="act ${esc(o.action)}">${esc(ACTIONS[o.action] || o.action)}</span></td>
         <td class="path">${esc(o.path)}</td>
@@ -365,6 +385,7 @@
     if (s.status !== 'match') {
       if (s.current && s.current.folder) h += `<div class="cur">now: <code>${esc(s.current.path)}</code>${s.status === 'error' ? `<br><span class="muted">${esc(s.message)}</span>` : ''}</div>`;
       else if (s.current && s.current.pathEntry) h += `<div class="cur">${esc(s.message)}</div>`;
+      else if (s.current && s.current.hibernate) h += `<div class="cur">now: ${s.current.on ? 'On' : 'Off'}${s.message ? `<br><span class="muted">${esc(s.message)}</span>` : ''}</div>`;
       else if (s.current && s.current.power) h += `<div class="cur">now: ${powerPair(s.current.ac, s.current.dc, s.current.units)}<br><span class="muted">${esc(s.message)}</span></div>`;
       else if (s.current) h += `<div class="cur">now: ${fmtData(s.current.kind, s.current.data)}</div>`;
       else if (s.message) h += `<div class="cur">${esc(s.message)}</div>`;
@@ -372,25 +393,30 @@
     return h;
   }
 
-  const TOGGLE = { on: 'On', off: 'Off', custom: 'Custom' };
-  const TOGGLE_CLS = { on: 'applied', off: 'off', custom: 'partial' };
   const statusKey = st => (st && st.state ? st.state : st && st.status);
-  const statusLabel = st => (st && st.state ? TOGGLE[st.state] : STATUS[st.status] || st.status);
 
-  function statusPill(st) {
+  // Neither state, and nothing is written on this PC at all: Windows uses its default.
+  const isUnset = st => st.state === 'custom' && st.ops.concat(st.offOps || []).every(o => o.status === 'missing' || o.status === 'match') && !st.ops.concat(st.offOps || []).some(o => o.current);
+
+  function statusPill(it, st) {
     if (!st) return '<span class="pill none">Not checked</span>';
+    if (st.state && isUnset(st)) return `<span class="pill other" title="${esc('Not set on this PC, so Windows uses its default' + (it.details && it.details.default ? ': ' + it.details.default : '.'))}">Not set</span>`;
     if (st.state) {
-      const title = st.state === 'custom' ? 'This PC has neither the On values nor the Off values' : `This PC has the ${TOGGLE[st.state]} values`;
-      return `<span class="pill ${TOGGLE_CLS[st.state]}" title="${esc(title)}">${esc(TOGGLE[st.state])}</span>`;
+      const word = stateWord(it, st.state);
+      // The tick means: already as Apply would set it. It says nothing about the word itself.
+      const want = wantedState(it), same = st.state === want;
+      const title = st.state === 'custom' ? `This PC has neither the values for ${stateWord(it, 'on')} nor those for ${stateWord(it, 'off')}`
+        : `On this PC now: ${word}. ` + (same ? 'Apply would change nothing.' : `Apply would set it to ${stateWord(it, want)}.`);
+      return `<span class="pill ${st.state === 'custom' ? 'partial' : same ? 'applied' : 'other'}" title="${esc(title)}">${esc(word)}</span>`;
     }
     return `<span class="pill ${esc(st.status)}">${esc(STATUS[st.status] || st.status)}</span>`;
   }
 
-  // On / Off switch for an item that has a reverse. Clicking a side applies it.
+  // The two states of an item that has a reverse. Clicking one applies it.
   function toggleHtml(it, st) {
     const cur = st && st.state;
-    return `<span class="seg" title="Click On or Off to apply that state now">` +
-      ['on', 'off'].map(w => `<button class="${cur === w ? 'cur' : ''}" data-turn="${w}" data-id="${esc(it.id)}">${TOGGLE[w]}</button>`).join('') + '</span>';
+    return `<span class="seg" role="group" aria-label="${esc(it.name)}">` +
+      stateOrder(it).map(w => `<button class="${cur === w ? 'cur' : ''}" aria-pressed="${cur === w}" data-turn="${w}" data-id="${esc(it.id)}" title="${cur === w ? 'This is how this PC is set now' : `Set ${esc(it.name)} to ${esc(stateWord(it, w))} on this PC now`}">${esc(stateWord(it, w))}</button>`).join('') + '</span>';
   }
 
   function itemSig(it) {
@@ -566,7 +592,7 @@
     if (state.category) items = items.filter(i => (i.category || 'Uncategorized') === state.category);
     const q = state.search.trim().toLowerCase();
     if (q) {
-      items = items.filter(i => [i.name, i.category, i.notes].concat(Object.values(i.details || {}), (i.ops || []).map(o => isPath(o) ? scopeLabel(o.scope) + ' ' + o.dir : isFolder(o) ? folderLabel(o.folder) + ' ' + o.path : isPower(o) ? powerName(o) + ' ' + o.subgroup + ' ' + o.setting : o.path + ' ' + (o.name || ''))).join(' ').toLowerCase().includes(q));
+      items = items.filter(i => [i.name, i.category, i.notes].concat(Object.values(i.details || {}), (i.ops || []).map(o => isPath(o) ? scopeLabel(o.scope) + ' ' + o.dir : isFolder(o) ? folderLabel(o.folder) + ' ' + o.path : isHib(o) ? 'powercfg' : isPower(o) ? powerName(o) + ' ' + o.subgroup + ' ' + o.setting : o.path + ' ' + (o.name || ''))).join(' ').toLowerCase().includes(q));
     }
     return items;
   }
@@ -614,25 +640,24 @@
     const open = state.expanded.has(it.id);
     const n = it.ops.length;
     const off = hasOff(it);
-    const wantOff = off && wantedState(it) === 'off';
     let detail = '';
     if (open) {
       detail = it.notes && it.notes.includes('\n') ? `<div class="notes" style="white-space:pre-wrap;margin-bottom:6px">${esc(it.notes)}</div>` : '';
       detail += detailsHtml(it);
-      detail += `<details class="regvals"><summary>${it.ops.every(o => isFolder(o) || isPath(o)) ? 'Exact change' : it.ops.every(isPower) ? 'Exact power settings' : 'Exact registry values'}</summary>`;
+      detail += `<details class="regvals"><summary>${it.ops.every(o => isFolder(o) || isPath(o)) ? 'Exact change' : it.ops.every(isHib) ? 'Exact change' : it.ops.every(isPower) ? 'Exact power settings' : 'Exact registry values'}</summary>`;
       if (off) {
-        detail += `<h4 class="opshead">On</h4>${opsTableHtml(it.ops, st)}<h4 class="opshead">Off</h4>${opsTableHtml(it.offOps, st && st.offOps ? { ops: st.offOps } : null)}`;
+        detail += stateOrder(it).map(w => `<h4 class="opshead">${esc(stateWord(it, w))}</h4>` + (w === 'on' ? opsTableHtml(it.ops, st) : opsTableHtml(it.offOps, st && st.offOps ? { ops: st.offOps } : null))).join('');
       } else {
-        detail += opsTableHtml(it.ops, st) + '<p class="muted small">No Off (reverse) state. Use Edit to add one.</p>';
+        detail += opsTableHtml(it.ops, st) + '<p class="muted small">There is no way back other than Undo. Use Edit to add a reverse.</p>';
       }
       detail += '</details>';
     }
     return `<tr class="item" data-id="${esc(it.id)}">
       <td class="cb"><input type="checkbox" data-sel="${esc(it.id)}" ${state.selected.has(it.id) ? 'checked' : ''}></td>
-      <td class="name"><button class="link" data-toggle="${esc(it.id)}">${open ? '&#9662;' : '&#9656;'} ${esc(it.name)}</button>${wantOff ? ' <span class="tag" title="The chosen profile applies this item\'s Off state">profile: Off</span>' : ''}${it.notes ? `<div class="notes">${esc(firstLine(it.notes))}</div>` : ''}</td>
-      <td class="meta">${n} op${n === 1 ? '' : 's'} &middot; ${esc(hivesOf(allOps(it)))} ${riskTags(allOps(it))}</td>
+      <td class="name"><button class="link" data-toggle="${esc(it.id)}">${open ? '&#9662;' : '&#9656;'} ${esc(it.name)}</button>${it.notes ? `<div class="notes">${esc(firstLine(it.notes))}</div>` : ''}</td>
+      <td class="meta">${off ? `<span title="What Apply selected does with this item${state.profileId ? ', as the chosen profile says' : ''}">Apply sets <b>${esc(stateWord(it, wantedState(it)))}</b></span>` : `${n} change${n === 1 ? '' : 's'}`} &middot; ${esc(hivesOf(allOps(it)))} ${riskTags(allOps(it))}</td>
       <td class="meta">${it.requires && it.requires !== 'none' ? `<span class="tag">${esc(REQUIRES[it.requires] || it.requires)}</span>` : ''}</td>
-      <td>${statusPill(st)} ${state.undoIds.has(it.id) ? '<span class="tag undo" title="The original values were saved on this PC, so Undo can restore them">undo saved</span>' : ''}</td>
+      <td>${statusPill(it, st)} ${state.undoIds.has(it.id) ? '<span class="tag undo" title="The original values were saved on this PC, so Undo can restore them">undo saved</span>' : ''}</td>
       <td class="actions">${off ? toggleHtml(it, st) : ''}<button class="small" data-edit="${esc(it.id)}">Edit</button><button class="small ghost danger" data-del="${esc(it.id)}">Delete</button></td>
     </tr>` + (open ? `<tr class="detail"><td></td><td colspan="5">${detail}</td></tr>` : '');
   }
@@ -648,7 +673,7 @@
     $('#btnApply').textContent = sel.length ? `Apply selected (${sel.length})` : 'Apply selected';
     const offable = sel.filter(hasOff);
     $('#btnTurnOff').disabled = !offable.length;
-    $('#btnTurnOff').textContent = offable.length ? `Turn off selected (${offable.length})` : 'Turn off selected';
+    $('#btnTurnOff').textContent = offable.length ? `Reverse selected (${offable.length})` : 'Reverse selected';
     $('#btnUndo').textContent = undoable.length ? `Undo selected (${undoable.length})` : 'Undo selected';
     $('#btnSaveProfile').disabled = !sel.length;
     $('#btnSaveProfile').textContent = sel.length ? `Save as profile (${sel.length})` : 'Save as profile';
@@ -697,12 +722,12 @@
   }
 
   function exportProfile(p) {
-    // Items the profile sets Off are exported with their Off operations.
+    // Items the profile sets to their reverse are exported with those operations.
     const items = p.items.map(itemById).filter(Boolean)
-      .map(i => (hasOff(i) && p.off.includes(i.id) ? Object.assign({}, i, { name: i.name + ' (Off)', ops: i.offOps }) : i));
+      .map(i => { const w = hasOff(i) && p.off.includes(i.id) ? 'off' : 'on'; return Object.assign({}, i, { name: hasOff(i) ? `${i.name}: ${stateWord(i, w)}` : i.name, ops: opsFor(i, w) }); });
     const regItems = items.filter(i => i.ops && i.ops.length);
     if (!regItems.length) { toast('This profile has no tweaks to export.', 'error'); return; }
-    const powerCount = regItems.filter(i => i.ops.some(isPower)).length;
+    const powerCount = regItems.filter(i => i.ops.some(o => isPower(o) || isHib(o))).length;
     let text;
     try {
       text = RegParse.toReg(regItems, `Profile: ${p.name} (${regItems.length} tweaks) - exported ${new Date().toLocaleString()} from Workstation Configurator`);
@@ -744,13 +769,12 @@
     for (const s of r.results || []) state.status[s.id] = s;
     renderLibrary();
     if (!quiet) {
-      const counts = {};
-      for (const s of r.results || []) { const k = statusLabel(s).toLowerCase(); counts[k] = (counts[k] || 0) + 1; }
-      toast(`Checked ${items.length} item${items.length === 1 ? '' : 's'}: ` + Object.keys(counts).map(k => `${counts[k]} ${k}`).join(', '));
+      const ready = items.filter(isInWantedState).length;
+      toast(`Checked ${items.length} item${items.length === 1 ? '' : 's'}: ${ready} already ${ready === 1 ? 'is' : 'are'} as Apply would set them, ${items.length - ready} would change.`);
     }
   }
 
-  // which: 'wanted' (On, or Off where the shown profile says so), or 'off'.
+  // which: 'wanted' (what the item is for, or what the shown profile says), or 'off' (the reverse).
   async function applySelected(which) {
     let items = selectedVisible();
     let skipped = 0;
@@ -766,7 +790,7 @@
     const hklm = jobs.filter(j => opsOf(j).some(isMachineWide)).length;
     const power = jobs.filter(j => opsOf(j).some(isPower)).length;
     const dels = jobs.filter(j => opsOf(j).some(o => o.action === 'deleteKey'));
-    const nameOf = j => esc(j.item.name) + (hasOff(j.item) ? ` <span class="tag">${TOGGLE[j.to]}</span>` : '');
+    const nameOf = j => esc(j.item.name) + (hasOff(j.item) ? `: <b>${esc(stateWord(j.item, j.to))}</b>` : '');
     // Folders: always ask what to do with the files already in the old location.
     const folderJobs = jobs.filter(j => opsOf(j).some(isFolder));
     let plans = [];
@@ -782,7 +806,7 @@
       let body = `<p>Apply <b>${jobs.length}</b> item${jobs.length === 1 ? '' : 's'} (${nOps} operation${nOps === 1 ? '' : 's'}) to <b>${esc(state.info.machine)}</b>?</p>
         <ul>${jobs.slice(0, 12).map(j => `<li>${nameOf(j)}</li>`).join('')}${jobs.length > 12 ? `<li>...and ${jobs.length - 12} more</li>` : ''}</ul>
         <p class="muted">The current values are saved first, so each item can be undone on this PC.</p>`;
-      if (skipped) body += `<p class="muted">${skipped} checked item${skipped === 1 ? ' has' : 's have'} no Off state and ${skipped === 1 ? 'is' : 'are'} left out.</p>`;
+      if (skipped) body += `<p class="muted">${skipped} checked item${skipped === 1 ? ' has' : 's have'} no reverse and ${skipped === 1 ? 'is' : 'are'} left out.</p>`;
       if (hklm) body += `<p class="muted">${hklm} item${hklm === 1 ? '' : 's'} change machine-wide settings.</p>`;
       if (power) body += `<p class="muted">${power} item${power === 1 ? '' : 's'} change settings in the power plan that is active now.</p>`;
       if (dels.length) body += `<div class="banner bad">${dels.length} item${dels.length === 1 ? '' : 's'} delete whole registry keys: ${dels.map(j => esc(j.item.name)).join(', ')}. A backup .reg is exported first.</div>`;
@@ -841,7 +865,7 @@
     return h;
   }
 
-  // The On / Off switch on a Library row: apply one state of one item, asking only if it deletes keys.
+  // The two-state switch on a Library row: apply one state of one item, asking only if it deletes keys.
   async function turnItem(id, to) {
     const it = itemById(id);
     if (it) await runApply([{ item: it, to }], false, 0);
@@ -917,6 +941,8 @@
     $('#edCategory').value = item.category || '';
     $('#edRequires').innerHTML = requiresOptions(item.requires || 'none');
     $('#edNotes').value = item.notes || '';
+    $('#edOnWord').value = (item.labels && item.labels.on) || '';
+    $('#edOffWord').value = (item.labels && item.labels.off) || '';
     $('#edDetails').innerHTML = DETAIL_FIELDS.map(([k, label]) => `<label>${esc(label)}<textarea data-detail="${k}" rows="2">${esc((item.details || {})[k] || '')}</textarea></label>`).join('');
     $('#edError').textContent = '';
     renderOpRows(editing.item.ops, 'edOps');
@@ -933,7 +959,7 @@
 
   function renderOpRows(ops, box) {
     box = box || 'edOps';
-    if (!ops.length && box === 'edOffOps') { $('#' + box).innerHTML = '<p class="muted small">No Off state.</p>'; return; }
+    if (!ops.length && box === 'edOffOps') { $('#' + box).innerHTML = '<p class="muted small">No reverse.</p>'; return; }
     let h = '<div class="oprow head"><div>Action</div><div>Key path</div><div>Value name</div><div>Type</div><div>Data</div><div></div></div>';
     ops.forEach((o, i) => {
       const actSel = `<select data-f="action">${Object.keys(ACTIONS).map(a => `<option value="${a}" ${a === o.action ? 'selected' : ''}>${ACTIONS[a]}</option>`).join('')}</select>`;
@@ -947,6 +973,11 @@
           </div>
           <button class="x" data-rm="${i}" title="Remove">&times;</button>
         </div>`;
+        return;
+      }
+      if (isHib(o)) {
+        h += `<div class="oprow" data-i="${i}">${actSel}<div class="powerrow"><select data-f="hib" aria-label="Hibernation"><option value="on">On</option><option value="off" ${o.on === false ? 'selected' : ''}>Off</option></select></div>
+          <button class="x" data-rm="${i}" title="Remove">&times;</button></div>`;
         return;
       }
       const isVal = o.action === 'set' || o.action === 'deleteValue';
@@ -978,6 +1009,7 @@
         if (f('units')) o.units = f('units');
         return o;
       }
+      if (f('action') === 'hibernate') return { action: 'hibernate', on: f('hib') !== 'off' };
       const o = { action: f('action'), path: f('path'), name: f('name'), kind: f('kind') };
       const d = $('[data-f="data"]', row);
       if (d) o.data = o.kind === 'MultiString' ? d.value.split(/\r?\n/) : d.value;
@@ -997,6 +1029,7 @@
   }
 
   function parseOp(raw, n) {
+    if (isHib(raw)) return { action: 'hibernate', on: raw.on !== false };
     if (raw.action === 'power') {
       const sub = String(raw.subgroup || '').trim().replace(/[{}]/g, '').toLowerCase();
       const set = String(raw.setting || '').trim().replace(/[{}]/g, '').toLowerCase();
@@ -1065,8 +1098,13 @@
     let offOps;
     try {
       offOps = collectRows('edOffOps').map((r, i) => parseOp(r, i + 1));
-    } catch (e) { err.textContent = 'Off: ' + e.message; return; }
+    } catch (e) { err.textContent = 'Reverse: ' + e.message; return; }
+    const words = { on: $('#edOnWord').value.trim(), off: $('#edOffWord').value.trim() };
+    if (!words.on !== !words.off) { err.textContent = 'Give both states a word, or neither.'; return; }
+    if (words.on && words.on.toLowerCase() === words.off.toLowerCase()) { err.textContent = 'The two states need different words.'; return; }
     const it = editing.item;
+    const labels = words.on ? Transfer.cleanLabels(words) : null;
+    if (labels) it.labels = labels; else delete it.labels;
     it.name = name;
     it.category = $('#edCategory').value.trim() || 'Uncategorized';
     it.requires = $('#edRequires').value;
@@ -1093,6 +1131,7 @@
   function orderItem(it) {
     const o = { id: it.id, type: it.type || 'registry', name: it.name, category: it.category, requires: it.requires || 'none', notes: it.notes || '', ops: it.ops };
     if (it.offOps && it.offOps.length) o.offOps = it.offOps;
+    if (it.labels) o.labels = it.labels;
     if (it.details && DETAIL_FIELDS.some(([k]) => it.details[k])) o.details = it.details;
     return o;
   }
@@ -1389,7 +1428,7 @@
       const all = g.every(i => inP.has(i.id));
       h += `<div class="cat"><h4><input type="checkbox" data-pcat="${esc(c)}" ${all ? 'checked' : ''}>${esc(c)}</h4>` +
         g.map(i => `<div class="pitem"><label class="inline"><input type="checkbox" data-pitem="${esc(i.id)}" ${inP.has(i.id) ? 'checked' : ''}>${esc(i.name)}</label>` +
-          (hasOff(i) && inP.has(i.id) ? `<select class="small" data-pstate="${esc(i.id)}" title="Which state this profile applies"><option value="on">On</option><option value="off" ${p.off.includes(i.id) ? 'selected' : ''}>Off</option></select>` : '') + '</div>').join('') + '</div>';
+          (hasOff(i) && inP.has(i.id) ? `<select class="small" data-pstate="${esc(i.id)}" title="Which state this profile applies">${stateOrder(i).map(w => `<option value="${w}" ${(w === 'off') === p.off.includes(i.id) ? 'selected' : ''}>${esc(stateWord(i, w))}</option>`).join('')}</select>` : '') + '</div>').join('') + '</div>';
     }
     if (!state.config.items.length) h += '<p class="muted">Add items to the library first.</p>';
     h += '</div>';
@@ -1423,7 +1462,7 @@
         default: `%USERPROFILE%\\${label}, unless OneDrive backup has moved it.`,
         works: 'Windows 10 and 11.',
         effects: 'Applying asks whether to move, copy or leave the files already there, and never overwrites a file. Undo changes the location back but does not move files back.' +
-          (THIS_PC_SHORTCUTS.includes(key) ? ` This does not change whether ${label} is listed under This PC; for that, use "Remove ${label} from This PC".` : '')
+          (THIS_PC_SHORTCUTS.includes(key) ? ` This does not change whether ${label} is listed under This PC; for that, use "${label} under This PC".` : '')
       },
       ops: [{ action: 'folder', folder: key, path: `%ROOT%\\${label}` }],
       offOps: [{ action: 'folder', folder: key, path: `%USERPROFILE%\\${label}` }]
@@ -1488,7 +1527,7 @@
           <input class="mono grow" data-fpath="${esc(it.id)}" spellcheck="false" value="${esc(t.text)}">
           <label class="inline small" title="Append &quot;${esc(PER_PC)}&quot; so each PC gets its own folder"><input type="checkbox" data-fperpc="${esc(it.id)}" ${t.perPc ? 'checked' : ''}>Per PC</label>
         </div>${resolved}</td>
-        <td>${statusPill(st)}</td>
+        <td>${statusPill(it, st)}</td>
         <td class="actions">${toggleHtml(it, st)}</td></tr>`;
     }
     h += '</tbody></table>';
@@ -1558,7 +1597,7 @@
         const note = s0 && s0.status === 'error' ? s0.message : cur && !cur.folderExists ? 'This folder was not found on this PC.' : '';
         h += '<tr class="item"><td class="name">' + esc(it.name) + '</td><td class="mono small">' + esc(op.dir) +
           (cur && cur.target && cur.target !== op.dir ? '<div class="muted">&rarr; ' + esc(cur.target) + '</div>' : '') + (note ? '<div class="bad-text">' + esc(note) + '</div>' : '') + '</td>' +
-          '<td class="meta">' + (op.scope === 'machine' ? 'System' : 'User') + '</td><td>' + statusPill(st) + '</td>' +
+          '<td class="meta">' + (op.scope === 'machine' ? 'System' : 'User') + '</td><td>' + statusPill(it, st) + '</td>' +
           '<td class="actions">' + toggleHtml(it, st) + '<button class="small ghost danger" data-del="' + esc(it.id) + '">Delete</button></td></tr>';
       }
       h += '</tbody></table>';
@@ -1659,24 +1698,58 @@
     if (!file) return;
     try {
       if (file.size > 20 * 1024 * 1024) throw new Error('This file is too large to be a Workstation Configurator library.');
-      const f = Transfer.read(await file.text(), randId);
-      const cmp = Transfer.compare(state.config, f.config);
-      state.transfer = {
-        file: f, cmp, mode: 'add', root: !!cmp.root.file && !cmp.root.mine,
-        // New things are picked. Where both have their own version, yours stays unless you say so.
-        items: new Set(cmp.rows.filter(r => r.state === 'new').map(r => r.item.id)),
-        profiles: new Set(cmp.profiles.filter(r => r.state === 'new' || (r.state === 'differs' && r.profile.id.startsWith('prf-pc-'))).map(r => r.profile.id))
-      };
-      $('#trInfo').textContent = f.exportedAt && !isNaN(new Date(f.exportedAt)) ? 'Exported ' + new Date(f.exportedAt).toLocaleString() : '';
-      renderTransfer();
+      showTransfer(Transfer.read(await file.text(), randId), '');
     } catch (e) { $('#trPreview').innerHTML = `<div class="banner bad">${esc(e.message)}</div>`; }
+  }
+
+  // The settings that come with the app (config\starter.json), compared with this library. seen: which version of them.
+  async function readStarter() {
+    const raw = JSON.stringify(await api('GET', '/api/starter'));
+    let h = 5381; for (let i = 0; i < raw.length; i++) h = ((h * 33) ^ raw.charCodeAt(i)) >>> 0;
+    return { file: Transfer.read(raw, randId), seen: h.toString(16) };
+  }
+  async function openStarter() {
+    try {
+      const s = await readStarter();
+      $('#trFile').value = '';
+      $('#trInfo').textContent = '';
+      showTab('transfer');
+      showTransfer(s.file, s.seen);
+    } catch (e) { toast(e.message, 'error'); }
+  }
+  // After an update: say once that there are new settings or new wording.
+  async function offerStarter() {
+    let s;
+    try { s = await readStarter(); } catch (e) { return; }
+    if (state.config.settings.starterSeen === s.seen) return;
+    const rows = Transfer.compare(state.config, s.file.config).rows, n = k => rows.filter(r => r.state === k).length;
+    if (!n('new') && !n('differs')) return;
+    const what = [n('new') && plural(n('new'), 'new setting'), n('differs') && `a different version of ${plural(n('differs'), 'setting')} you have`].filter(Boolean).join(' and ');
+    $('#warnings').insertAdjacentHTML('beforeend', `<div class="banner ok" id="starterBanner">This version of the app comes with ${what}.<span class="spacer"></span><button class="link" id="stSkip">Not now</button><button class="link" id="stSee">See them</button></div>`);
+    $('#stSkip').addEventListener('click', () => { $('#starterBanner').remove(); state.config.settings.starterSeen = s.seen; saveConfig(); });
+    $('#stSee').addEventListener('click', openStarter);
+  }
+
+  // starter: '' for a file, else the version of the app's own settings.
+  function showTransfer(f, starter) {
+    const cmp = Transfer.compare(state.config, f.config);
+    const pick = r => r.state === 'new' || (!!starter && r.state === 'differs' && Transfer.extendsMine(r));
+    state.transfer = {
+      file: f, cmp, starter, mode: 'add', root: !starter && !!cmp.root.file && !cmp.root.mine,
+      // New things are picked. Where both have their own version, yours stays unless you say so; only the app's own
+      // newer wording, or the same settings with something added, is picked too.
+      items: new Set(cmp.rows.filter(pick).map(r => r.item.id)),
+      profiles: new Set(cmp.profiles.filter(r => r.state === 'new' || (r.state === 'differs' && r.profile.id.startsWith('prf-pc-'))).map(r => r.profile.id))
+    };
+    $('#trInfo').textContent = f.exportedAt && !isNaN(new Date(f.exportedAt)) ? 'Exported ' + new Date(f.exportedAt).toLocaleString() : '';
+    renderTransfer();
   }
 
   const kindLabel = it => ({ path: 'PATH', folder: 'Folder', power: 'Power', registry: 'Registry' }[itemTypeOf(it.ops)]);
   function transferRowHtml(r, picked) {
     const it = r.item;
     const both = r.state === 'differs' && r.values;
-    const ops = (label, x) => `<h4 class="opshead">${label}On</h4>${opsTableHtml(x.ops)}` + (hasOff(x) ? `<h4 class="opshead">${label}Off</h4>${opsTableHtml(x.offOps)}` : '');
+    const ops = (label, x) => stateOrder(x).filter(w => w === 'on' || hasOff(x)).map(w => `<h4 class="opshead">${label}${esc(hasOff(x) ? stateWord(x, w) : 'What it does')}</h4>${opsTableHtml(opsFor(x, w))}`).join('');
     const what = r.state === 'differs' && !r.values ? ' <span class="tag">only the text differs</span>' : '';
     return `<tr><td class="cb"><input type="checkbox" data-tritem="${esc(it.id)}" ${picked ? 'checked' : ''} aria-label="${esc(it.name)}"></td>
       <td><details><summary>${esc(it.name)}${what}</summary>${r.mine && r.mine.name !== it.name ? `<div class="notes">Yours is called ${esc(r.mine.name)}</div>` : ''}${both ? ops('Yours: ', r.mine) + ops('File: ', it) : ops('', it)}</details></td>
@@ -1690,21 +1763,21 @@
     const by = s => t.cmp.rows.filter(r => r.state === s);
     const fresh = by('new'), diff = by('differs'), same = by('same');
     const radio = (v, label) => `<label><input type="radio" name="trMode" value="${v}" ${t.mode === v ? 'checked' : ''}>${label}</label>`;
-    let h = `<div class="card"><h3>What to do with this file</h3>
-      <div class="modes" role="radiogroup" aria-label="What to do with this file">${radio('add', 'Add to my library')}${radio('replace', 'Replace my library')}</div>
-      <p>${plural(t.file.config.items.length, 'item')} in the file: <b>${fresh.length}</b> new, <b>${diff.length}</b> different from yours, <b>${same.length}</b> the same.</p>`;
+    let h = '<div class="card">' + (t.starter ? '<h3>Settings that come with the app</h3>' : `<h3>What to do with this file</h3>
+      <div class="modes" role="radiogroup" aria-label="What to do with this file">${radio('add', 'Add to my library')}${radio('replace', 'Replace my library')}</div>`) +
+      `<p>${plural(t.file.config.items.length, 'item')}${t.starter ? '' : ' in the file'}: <b>${fresh.length}</b> new, <b>${diff.length}</b> different from yours, <b>${same.length}</b> the same.</p>`;
     if (t.file.skipped.length) {
       h += `<div class="banner warn"><div><b>${plural(t.file.skipped.length, 'item')} cannot be imported:</b><ul>${t.file.skipped.slice(0, 20).map(s => `<li>${esc(s.name)}: ${esc(s.why)}</li>`).join('')}</ul></div></div>`;
     }
     if (add) {
       const table = (title, hint, rows, key) => (rows.length ? `<h3 class="fphead">${title} <span class="muted small">${hint}</span></h3>
         <div class="trlist" data-key="${key}"><table class="cands"><thead><tr><th class="cb"><input type="checkbox" data-trall="${key}" ${rows.every(r => t.items.has(r.item.id)) ? 'checked' : ''} aria-label="Select all"></th><th>Name</th><th>Category</th><th>Kind</th></tr></thead><tbody>${rows.map(r => transferRowHtml(r, t.items.has(r.item.id))).join('')}</tbody></table></div>` : '');
-      h += table('New', '- will be added', fresh, 'new') + table('Different from yours', '- tick the ones to replace with the version in the file', diff, 'differs');
+      h += table('New', '- will be added', fresh, 'new') + table('Different from yours', t.starter ? '- ticked ones get the version of the app; untick any you changed yourself and want to keep' : '- tick the ones to replace with the version in the file', diff, 'differs');
       const pr = t.cmp.profiles.filter(r => r.state !== 'same');
       if (pr.length) {
         h += '<h3 class="fphead">Profiles</h3>' + pr.map(r => `<label class="inline trline"><input type="checkbox" data-trprof="${esc(r.profile.id)}" ${t.profiles.has(r.profile.id) ? 'checked' : ''}>${esc(r.profile.name)} (${plural(r.profile.items.length, 'item')})${r.state === 'differs' ? ' <span class="tag">replaces yours</span>' : ''}</label>`).join('');
       }
-      if (t.cmp.root.differs) {
+      if (t.cmp.root.differs && !t.starter) {
         h += `<h3 class="fphead">Folder root</h3><label class="inline trline"><input type="checkbox" id="trRoot" ${t.root ? 'checked' : ''}>Use the file's root: <code>${esc(t.cmp.root.file)}</code></label>` +
           (t.cmp.root.mine ? `<p class="hint">Yours is <code>${esc(t.cmp.root.mine)}</code>. The targets of redirected folders usually start at the root, so changing it changes where they point.</p>` : '');
       }
@@ -1717,7 +1790,7 @@
     const n = t.items.size, m = t.profiles.size;
     const nothing = add ? !n && !m && !t.root : !t.file.config.items.length;
     h += `<p class="hint">A copy of your library is saved first, so you can go back. If you share the library between PCs, the import is for all of them.</p>
-      <button id="trGo" class="strong" ${nothing ? 'disabled' : ''}>${add ? (nothing ? 'Nothing to import' : `Import ${[n && plural(n, 'item'), m && plural(m, 'profile'), t.root && 'the folder root'].filter(Boolean).join(', ')}`) : 'Replace my library'}</button></div>`;
+      <button id="trGo" class="strong" ${nothing ? 'disabled' : ''}>${add ? (nothing ? 'Nothing to import' : `${t.starter ? 'Add' : 'Import'} ${[n && plural(n, 'item'), m && plural(m, 'profile'), t.root && 'the folder root'].filter(Boolean).join(', ')}`) : 'Replace my library'}</button></div>`;
     // Drawn again after every tick: keep what was opened and scrolled.
     const rowId = d => d.closest('tr').querySelector('input').dataset.tritem;
     const scroll = {}, open = new Set($$('#trPreview tr details[open]').map(rowId));
@@ -1732,6 +1805,7 @@
     if (!t) return;
     if (t.mode === 'replace' && !(await confirmDialog('Replace my library', `<p>Replace your whole library (${plural(state.config.items.length, 'item')}) with the ${plural(t.file.config.items.length, 'item')} in the file? A copy of yours is saved first.</p>`, 'Replace', true))) return;
     const next = normalizeConfig(t.mode === 'replace' ? Transfer.replace(state.config, t.cmp, t.file.config) : Transfer.merge(state.config, t.cmp, t.file.config, t));
+    if (t.starter) next.settings.starterSeen = t.starter;
     const copy = await busy('Importing...', async () => {
       clearTimeout(saveTimer);
       await saveConfig();   // anything still waiting to be saved belongs in the copy
@@ -1746,6 +1820,7 @@
     state.status = {};
     if (!profileById(state.profileId)) state.profileId = '';
     state.category = '';
+    if (t.starter && $('#starterBanner')) $('#starterBanner').remove();
     $('#trFile').value = '';
     $('#trInfo').textContent = '';
     const pc = t.cmp.profiles.map(r => r.profile).find(p => p.id.startsWith('prf-pc-') && profileById(p.id) && (t.mode === 'replace' || t.profiles.has(p.id)));
@@ -2092,6 +2167,7 @@
     // export and import
     $('#btnExportAll').addEventListener('click', exportAll);
     $('#trFile').addEventListener('change', e => openTransferFile(e.target.files[0]));
+    $('#btnStarter').addEventListener('click', openStarter);
     $('#trPreview').addEventListener('change', e => {
       const t = state.transfer, x = e.target;
       if (!t) return;
@@ -2156,6 +2232,7 @@
     $('#btnUpdate').addEventListener('click', () => checkForUpdate(true));
     showUpdateState();
     checkForUpdate(false);
+    offerStarter();
   }
 
   init();

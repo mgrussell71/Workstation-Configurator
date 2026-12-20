@@ -50,6 +50,37 @@ t('the starter library survives too', () => {
   assert.deepStrictEqual(r.config.items, s.items);
   assert.ok(T.compare(s, r.config).rows.every(x => x.state === 'same'));
 });
+t('the words of an item survive, and bad ones are dropped', () => {
+  const one = l => roundTrip(lib([reg('a', 'One', 1, { labels: l })])).config.items[0].labels;
+  assert.deepStrictEqual(one({ on: 'Off', off: 'On' }), { on: 'Off', off: 'On' });
+  for (const l of [{ on: 'Left' }, { on: 'Same', off: 'same' }, { on: ' ', off: 'x' }, { on: {}, off: 'x' }, 'x', [1, 2]]) assert.strictEqual(one(l), undefined);
+  assert.strictEqual(one({ on: 'x'.repeat(99), off: 'y' }).on.length, 24);
+  const c = T.compare(lib([reg('a', 'One', 1)]), lib([reg('a', 'One', 1, { labels: { on: 'Off', off: 'On' } })]));
+  assert.deepStrictEqual([c.rows[0].state, c.rows[0].values], ['differs', false]);
+});
+t('the hibernation action is read, and refused when not complete', () => {
+  const hib = v => roundTrip(lib([{ id: 'h', type: 'power', name: 'Hibernation', category: 'Power', requires: 'none', ops: [{ action: 'hibernate', on: v }] }]));
+  assert.strictEqual(hib(true).config.items[0].type, 'power');
+  assert.strictEqual(hib('yes').skipped.length, 1);
+});
+t('a newer version of my item: told apart from one I changed', () => {
+  const row = (m, f) => T.extendsMine(T.compare(lib([m]), lib([f])).rows[0]);
+  const more = reg('a', 'One', 1); more.ops = more.ops.concat(reg('a', 'Two', 1).ops);
+  assert.ok(row(reg('a', 'One', 1), reg('a', 'One', 1, { notes: 'x' })));
+  assert.ok(row(reg('a', 'One', 1), more));
+  assert.ok(!row(reg('a', 'One', 2), reg('a', 'One', 1)));
+  assert.ok(!row(more, reg('a', 'One', 1)));
+});
+t('starter: no name says the opposite of its state, and words fit on a button', () => {
+  const s = JSON.parse(fs.readFileSync(path.join(__dirname, '../config/starter.json'), 'utf8').replace(/^\uFEFF/, ''));
+  assert.strictEqual(new Set(s.items.map(i => i.id)).size, s.items.length);
+  assert.strictEqual(new Set(s.items.map(i => i.name)).size, s.items.length);
+  for (const i of s.items.filter(x => x.offOps)) {
+    assert.ok(!/^(turn off|hide|remove|disable|stop|keep|block|don't)\b/i.test(i.name), i.name);
+    if (i.labels) assert.ok(T.cleanLabels(i.labels) && i.labels.on.length <= 16 && i.labels.off.length <= 16, i.name);
+  }
+  for (const p of s.profiles) assert.ok(p.items.every(x => s.items.some(i => i.id === x)), p.name);
+});
 t('a plain config.json can be read', () => assert.strictEqual(T.read('\uFEFF' + JSON.stringify(src), newId).config.items.length, 4));
 t('export does not change the library', () => {
   const before = JSON.stringify(src);
@@ -146,7 +177,7 @@ t('other files are refused', () => {
   for (const x of [[], { a: 1 }, { items: [] }, 'null', { format: T.FORMAT, formatVersion: 1 }]) refused(x, /no library/);
 });
 t('a newer file is refused', () => {
-  refused({ format: T.FORMAT, formatVersion: 2, config: src }, /newer/);
+  refused({ format: T.FORMAT, formatVersion: T.FORMAT_VERSION + 1, config: src }, /newer/);
   refused(Object.assign({}, src, { schemaVersion: 2 }), /newer/);
 });
 t('items that cannot work are skipped and named', () => {

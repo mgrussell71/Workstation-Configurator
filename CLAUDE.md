@@ -17,6 +17,9 @@ localhost server) + `app\ui\` (plain HTML/JS, no build step). See README.md for 
 - The updater replaces only `app\`, `Start.cmd`, `README.md`, `LICENSE` and `config\starter.json`.
   Anything per-user or per-PC must live outside those (`config\config.json`, `config\machines\`).
 
+- Name an item after the part of Windows it changes, never after an action ("Fast Startup", not "Turn off Fast Startup"), and give its
+  states words that say what Windows does (`labels`). `ops` is what Apply sets and may read "Off". Never swap `ops` and `offOps` of an
+  existing item: profiles and undo data of installed copies go by them. Show states only through `stateWord()`.
 - The export file (`app\ui\transfer.js`) must stay readable by later versions: raise `FORMAT_VERSION` only for a change older copies
   would get wrong. A new op action or field needs a check in `badOp()`, or imports skip it.
 

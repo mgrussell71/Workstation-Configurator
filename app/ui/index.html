@@ -41,8 +41,8 @@
       <input id="libSearch" type="search" placeholder="Search names, paths, notes">
       <span class="spacer"></span>
       <button id="btnCheck">Check status</button>
-      <button id="btnApply" class="primary" title="Apply each checked item: On, or the state the chosen profile sets">Apply selected</button>
-      <button id="btnTurnOff" title="Apply the Off (reverse) state of each checked item">Turn off selected</button>
+      <button id="btnApply" class="primary" title="Set each checked item as its row says under Apply sets">Apply selected</button>
+      <button id="btnTurnOff" title="Set each checked item to its other state, usually the Windows default. Undo selected instead puts back what this PC had.">Reverse selected</button>
       <button id="btnUndo" class="undo">Undo selected</button>
       <button id="btnSaveProfile" title="Save the checked tweaks as a profile">Save as profile</button>
       <button id="btnExportProfile" hidden title="Download this profile as a single .reg file">Export profile</button>
@@ -185,7 +185,7 @@
     <div class="card">
       <h3>Export</h3>
       <p>Saves your whole library to one file: registry and power settings, PATH additions, folder redirections, profiles and the folder root.</p>
-      <label class="inline"><input type="checkbox" id="exPc" checked> Add a profile with what is On and Off on this PC now</label>
+      <label class="inline"><input type="checkbox" id="exPc" checked> Add a profile with how this PC is set now</label>
       <p class="hint">The file is readable text. It can hold your PC's name, folder names and paths, so look through it before you share it with others. It holds no undo data and no logs.</p>
       <button id="btnExportAll" class="strong">Export to a file</button>
     </div>
@@ -193,6 +193,7 @@
       <h3>Import</h3>
       <p>Opens an exported file, or a backup copy of a library, and shows what is in it. Only your library changes: nothing on this PC does until you apply it.</p>
       <div class="row"><input type="file" id="trFile" accept=".json,application/json" aria-label="File to import"><span id="trInfo" class="muted"></span></div>
+      <p class="hint">After an update the app can come with new settings or better wording. <button id="btnStarter" class="small">Compare with the app's own settings</button></p>
     </div>
     <div id="trPreview"></div>
   </section>
@@ -218,10 +219,12 @@
     <label>After applying, needs<select id="edRequires"></select></label>
     <label>Summary (shown in the list)<textarea id="edNotes" rows="2"></textarea></label>
   </div>
-  <h3>On <span class="muted small">- what applying this item does</span></h3>
+  <h3>Applied <span class="muted small">- what applying this item does</span></h3>
+  <label class="inline">Word for this state <input id="edOnWord" maxlength="24" placeholder="On"></label>
   <div id="edOps" class="opsedit"></div>
   <button id="edAddOp" class="small" data-addop="edOps">+ Add operation</button>
-  <h3>Off <span class="muted small">- the reverse, usually the Windows default. Leave empty if the item has no Off state.</span></h3>
+  <h3>Reverse <span class="muted small">- usually the Windows default. Leave empty if the item has no reverse.</span></h3>
+  <label class="inline">Word for this state <input id="edOffWord" maxlength="24" placeholder="Off"></label>
   <div id="edOffOps" class="opsedit"></div>
   <button id="edAddOffOp" class="small" data-addop="edOffOps">+ Add operation</button>
   <details class="scope"><summary>Details (shown when the item is expanded)</summary><div id="edDetails" class="grid2"></div></details>

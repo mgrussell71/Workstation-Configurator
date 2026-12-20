@@ -50,6 +50,17 @@ namespace WcPower
             Check(PowerSetActiveScheme(IntPtr.Zero, ref scheme), "PowerSetActiveScheme");
         }
 
+        [DllImport("powrprof.dll")]
+        static extern uint CallNtPowerInformation(int level, IntPtr input, uint inputSize, byte[] output, uint outputSize);
+
+        // SYSTEM_POWER_CAPABILITIES: [6] = the PC can hibernate (S4), [8] = there is a hibernation file.
+        public static byte[] Capabilities()
+        {
+            var b = new byte[76];
+            Check(CallNtPowerInformation(4, IntPtr.Zero, 0, b, (uint)b.Length), "CallNtPowerInformation");
+            return b;
+        }
+
         // Returns the Win32 error code (0 = ok, 2 = setting not found) instead of throwing.
         public static uint TryRead(Guid scheme, Guid sub, Guid setting, bool ac, out uint value)
         {

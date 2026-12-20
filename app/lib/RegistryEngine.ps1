@@ -6,7 +6,7 @@
 #   { action: 'deleteValue', path: 'HKCU\...', name: 'Value' }
 #   { action: 'deleteKey',   path: 'HKCU\...' }
 #   { action: 'createKey',   path: 'HKCU\...' }
-#   { action: 'power', ... }  -> handled by PowerEngine.ps1 (dot-source it too)
+#   { action: 'power' or 'hibernate', ... }  -> handled by PowerEngine.ps1 (dot-source it too)
 #   { action: 'folder', ... } -> handled by FolderEngine.ps1 (dot-source it too)
 #   { action: 'path', ... }   -> handled by PathEngine.ps1 (dot-source it too); applied with Invoke-WcPathOp
 # Data by kind: String/ExpandString = string, MultiString = string[], DWord = number (unsigned),
@@ -274,6 +274,7 @@ function Test-WcOp {
                 return New-WcOpStatus 'missing' $null 'Key not present'
             }
             'power' { return Test-WcPowerOp $Op }
+            'hibernate' { return Test-WcHibernateOp $Op }
             'folder' { return Test-WcFolderOp $Op }
             'path' { return Test-WcPathOp $Op }
             default { return New-WcOpStatus 'error' $null "Unknown action '$($Op.action)'" }
@@ -294,6 +295,7 @@ function Assert-WcDeletableKey {
 function Invoke-WcOp {
     param($Op)
     if ($Op.action -eq 'power') { Invoke-WcPowerOp $Op; return }
+    if ($Op.action -eq 'hibernate') { Invoke-WcHibernateOp $Op; return }
     if ($Op.action -eq 'folder') { foreach ($o in (Get-WcFolderRegOps $Op)) { Invoke-WcOp $o }; return }
     $r = Resolve-WcRegPath $Op.path
     switch ($Op.action) {
@@ -365,6 +367,7 @@ function Remove-WcCreatedKeys {
 function Get-WcOpSignature {
     param($Op)
     if ($Op.action -eq 'power') { return Get-WcPowerOpSignature $Op }
+    if ($Op.action -eq 'hibernate') { return 'hibernate' }
     $p = (ConvertTo-WcRegPath $Op.path).ToLowerInvariant()
     if ($Op.action -eq 'set' -or $Op.action -eq 'deleteValue') {
         return "v|$p|$(([string]$Op.name).ToLowerInvariant())"
@@ -383,6 +386,7 @@ function Invoke-WcRegExe {
 function New-WcUndoEntry {
     param($Op, [string]$KeysDir)
     if ($Op.action -eq 'power') { return New-WcPowerUndoEntry $Op }
+    if ($Op.action -eq 'hibernate') { return New-WcHibernateUndoEntry }
     $sig = Get-WcOpSignature $Op
     $r = Resolve-WcRegPath $Op.path
     switch ($Op.action) {
@@ -420,6 +424,7 @@ function New-WcUndoEntry {
 function Restore-WcUndoEntry {
     param($Entry, [string]$KeysDir)
     if ($Entry.type -eq 'power') { Restore-WcPowerUndoEntry $Entry; return }
+    if ($Entry.type -eq 'hibernate') { Restore-WcHibernateUndoEntry $Entry; return }
     if ($Entry.type -eq 'path') { [void](Remove-WcPathEntry $Entry); return }
     $r = Resolve-WcRegPath $Entry.path
     switch ($Entry.type) {

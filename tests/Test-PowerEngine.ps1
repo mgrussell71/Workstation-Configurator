@@ -65,6 +65,17 @@ try {
     [WcPower.Api]::SetActiveScheme($scheme)
 }
 
+# Hibernation: read only. Turning it on and off is tested in a virtual machine, not on your PC.
+$h = Get-WcHibernation
+$there = [IO.Directory]::GetFiles("$env:SystemDrive\", "hiberfil.sys").Count -eq 1
+Check 'hibernation state agrees with its file' ($h.on -eq $there) "on=$($h.on) file=$there"
+$same = [pscustomobject]@{ action = 'hibernate'; on = $h.on }; $other = [pscustomobject]@{ action = 'hibernate'; on = -not $h.on }
+Check 'hibernate op: match and differs' ((Test-WcOp $same).status -eq 'match' -and (Test-WcOp $other).status -eq 'differs')
+Invoke-WcOp $same
+$u = New-WcUndoEntry $same 'unused'
+Check 'hibernate undo entry holds the state' ($u.type -eq 'hibernate' -and $u.on -eq $h.on -and $u.sig -eq (Get-WcOpSignature $other))
+Check 'nothing changed' ((Get-WcHibernation).on -eq $h.on)
+
 Write-Host ''
 Write-Host "Passed: $script:pass  Failed: $script:fail"
 if ($script:fail) { exit 1 }
