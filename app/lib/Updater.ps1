@@ -14,7 +14,6 @@
 $script:WcUpdateRepo = 'mgrussell71/Workstation-Configurator'
 $script:WcUpdateBranch = 'main'
 $script:WcUpdateApi = 'https://api.github.com'
-$script:WcUpdateDays = 1        # automatic checks at most this often
 $script:WcWebHook = $null       # tests: scriptblock param($Url, $OutFile) -> @{ Content; Headers }
 
 # Files a release must contain before anything is changed.
@@ -27,10 +26,10 @@ function Initialize-WcWeb {
     try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch { }
 }
 
-function Invoke-WcWeb([string]$Url, [string]$OutFile) {
+function Invoke-WcWeb([string]$Url, [string]$OutFile, [int]$Seconds = 30) {
     if ($script:WcWebHook) { return (& $script:WcWebHook $Url $OutFile) }
     Initialize-WcWeb
-    $p = @{ Uri = $Url; UseBasicParsing = $true; TimeoutSec = $(if ($OutFile) { 300 } else { 30 })
+    $p = @{ Uri = $Url; UseBasicParsing = $true; TimeoutSec = $(if ($OutFile) { 300 } else { $Seconds })
         Headers = @{ 'User-Agent' = 'Workstation-Configurator'; Accept = 'application/vnd.github+json' } }
     if ($OutFile) { $p.OutFile = $OutFile }
     try {
@@ -61,9 +60,9 @@ function Get-WcAppVersion([string]$AppDir) {
 function Test-WcDevCheckout([string]$AppRoot) { return (Test-Path -LiteralPath (Join-Path $AppRoot '.git')) }
 
 # Releases, newest first: [{ sha, date, msg }]
-function Get-WcReleases {
+function Get-WcReleases([int]$Seconds = 30) {
     $url = "$($script:WcUpdateApi)/repos/$($script:WcUpdateRepo)/commits?path=app&sha=$($script:WcUpdateBranch)&per_page=30"
-    $parsed = ConvertFrom-Json -InputObject (Invoke-WcWeb $url).Content
+    $parsed = ConvertFrom-Json -InputObject (Invoke-WcWeb $url '' $Seconds).Content
     $list = @($parsed)
     return @($list | ForEach-Object {
         [ordered]@{ sha = [string]$_.sha; date = [string]$_.commit.committer.date; msg = ([string]$_.commit.message).Trim() }
@@ -79,18 +78,15 @@ function Get-WcBuildNumber([string]$Sha) {
     return @($parsed).Count
 }
 
-function Get-WcUpdateKey { return "github|$($script:WcUpdateRepo)|$($script:WcUpdateBranch)" }
-
-# Per-PC: the automatic-check switch, a skipped release, and the last check (reused for a day).
+# Per-PC: the automatic-check switch, a skipped release, and when GitHub was last asked.
 function Read-WcUpdateState([string]$StateDir) {
     $f = Join-Path $StateDir 'update.json'
     $s = $null
     if (Test-Path -LiteralPath $f) { try { $s = [IO.File]::ReadAllText($f) | ConvertFrom-Json } catch { } }
-    $out = [ordered]@{ auto = $true; skip = $null; lastCheck = $null; key = $null; about = $null; releases = @() }
+    $out = [ordered]@{ auto = $true; skip = $null; lastCheck = $null }
     if ($s) {
         if ($null -ne $s.auto) { $out.auto = [bool]$s.auto }
-        $out.skip = $s.skip; $out.lastCheck = $s.lastCheck; $out.key = $s.key; $out.about = $s.about
-        if ($s.releases) { $out.releases = @($s.releases) }
+        $out.skip = $s.skip; $out.lastCheck = $s.lastCheck
     }
     return $out
 }
@@ -131,29 +127,17 @@ function Get-WcUpdateView($Releases, $Current, $State, [bool]$Dev) {
     }
 }
 
-# Mode 'auto': reuses the last check if it is less than a day old (and does nothing if checks are off).
+# Mode 'auto' (every time the app opens): asks GitHub, unless checks are off on this PC. It gives up sooner, because
+# the app waits for the answer.
 # Mode 'manual': always asks GitHub.
 function Get-WcUpdateStatus([string]$AppRoot, [string]$StateDir, [string]$Mode) {
     $current = Get-WcAppVersion (Join-Path $AppRoot 'app')
     $dev = Test-WcDevCheckout $AppRoot
     $state = Read-WcUpdateState $StateDir
-    $key = Get-WcUpdateKey
-    # An answer counts only for the version it was about: another PC may have updated a shared copy since,
-    # and then this PC's saved list can be older than what is installed.
-    $about = if ($current) { [string]$current.commit } else { '' }
-    $fresh = $false
-    if ($state.lastCheck -and $state.key -eq $key -and [string]$state.about -eq $about) {
-        try { $fresh = ((Get-Date) - [datetime]::Parse([string]$state.lastCheck)).TotalDays -lt $script:WcUpdateDays } catch { }
-    }
-    if ($Mode -ne 'manual') {
-        if (-not $state.auto) { return (Get-WcUpdateView @() $current $state $dev) }
-        if ($fresh -and $state.releases.Count) { return (Get-WcUpdateView @($state.releases) $current $state $dev) }
-    }
-    $releases = @(Get-WcReleases)
-    $state.releases = $releases
+    $manual = ($Mode -eq 'manual')
+    if (-not $manual -and -not $state.auto) { return (Get-WcUpdateView @() $current $state $dev) }
+    $releases = @(Get-WcReleases $(if ($manual) { 30 } else { 8 }))
     $state.lastCheck = (Get-Date).ToString('o')
-    $state.key = $key
-    $state.about = $about
     Save-WcUpdateState $StateDir $state
     return (Get-WcUpdateView $releases $current $state $dev)
 }
@@ -240,7 +224,7 @@ function Install-WcUpdate([string]$AppRoot, [string]$StateDir, [string]$Sha) {
         [IO.File]::WriteAllText((Join-Path $AppRoot 'app\version.json'), (ConvertTo-Json -InputObject $ver))
         if ($StateDir) {
             $state = Read-WcUpdateState $StateDir
-            $state.lastCheck = $null; $state.releases = @()
+            $state.lastCheck = $null
             Save-WcUpdateState $StateDir $state
         }
         $label = if ($build) { "release $build" } else { ([string]$rel.sha).Substring(0, 7) }

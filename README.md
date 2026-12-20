@@ -32,7 +32,7 @@ Options (pass to `Start.cmd`):
 
 ## Updates
 
-The app checks this repository once a day. The button at the top right shows the answer: green **Up to date**, amber
+The app checks this repository every time it opens. The button at the top right shows the answer: green **Up to date**, amber
 **Update available**, or plain **Check for updates** when it is not known (checks are off, or GitHub could not be reached).
 When there is a new release, a bar appears at the top:
 **See what's new**, then **Update now**.
@@ -41,8 +41,8 @@ When there is a new release, a bar appears at the top:
 - A zip of the version being replaced is saved in `backups\` first (the newest 5 are kept). To go
   back, quit the app and unzip one over the folder.
 - The app restarts by itself with the new version.
-- Check any time with that button (or click the version in the footer). Untick **Check for updates automatically**
-  in **Settings** to stop the daily check (this is saved per PC).
+- Check any time with that button (or click the version in the footer). Untick **Check for updates when the app opens**
+  in **Settings** to stop the check at launch (this is saved per PC).
 - From a command prompt: `Start.cmd -CheckUpdate` lists what's new; `Start.cmd -Update` installs it.
 - Before anything is replaced, the release is checked: it must be one of the releases GitHub lists
   for this repository, contain every required file, and every PowerShell script in it must parse.

@@ -90,7 +90,7 @@ try {
     $json = ConvertTo-Json -InputObject (Get-WcUpdateView @((Rel (Sha 'c') 'Only')) $null $st $false) -Depth 10 -Compress
     Check 'changes stay a JSON array with one release' ($json -match '"changes":\[\{')
 
-    # ---- settings and the daily cache (no network: the hook throws if called)
+    # ---- settings and the check at launch (no network: the hook throws if called)
     $script:WcWebHook = { param($Url, $OutFile) throw "unexpected network call: $Url" }
     $sd = Join-Path $Tmp 'state'
     $null = Set-WcUpdateSettings $sd ([pscustomobject]@{ skip = (Sha 'c') })
@@ -100,21 +100,15 @@ try {
     $view = Get-WcUpdateStatus $Tmp $sd 'auto'
     Check 'automatic checks off -> no network, nothing offered' (-not $view.available -and $null -eq $view.latest -and $view.message -match 'off')
     $null = Set-WcUpdateSettings $sd ([pscustomobject]@{ auto = $true })
-    $s = Read-WcUpdateState $sd
-    $s.lastCheck = (Get-Date).ToString('o'); $s.releases = $rels; $s.key = (Get-WcUpdateKey)
-    $s['about'] = (Get-WcAppVersion $appDir).commit
-    Save-WcUpdateState $sd $s
-    $view = Get-WcUpdateStatus $Tmp $sd 'auto'
-    Check 'recent check -> saved result reused (no network)' ($view.available -and $view.latest.sha -eq (Sha 'c'))
-    # Another PC updated the shared copy: this PC's saved list is older than the installed version.
-    $vf = Join-Path $appDir 'version.json'; $was = [IO.File]::ReadAllText($vf)
-    [IO.File]::WriteAllText($vf, (@{ commit = (Sha 'e') } | ConvertTo-Json))
-    $err = Try-It { $script:staleView = Get-WcUpdateStatus $Tmp $sd 'auto' }
-    Check 'saved result about another version is not reused' ($err -match 'unexpected network call') "offered: $($script:staleView.latest.sha)"
-    [IO.File]::WriteAllText($vf, $was)
-    $s.key = 'github|someone/else|main'; Save-WcUpdateState $sd $s
     $err = Try-It { Get-WcUpdateStatus $Tmp $sd 'auto' }
-    Check 'saved result for another source is not reused' ($err -match 'unexpected network call')
+    Check 'GitHub cannot be reached -> says so, not "up to date"' ($err -match 'unexpected network call')
+    # Opening the app twice in a row: the second time finds a release published in between.
+    Use-FakeGitHub @($rels[1], $rels[2]) ''
+    $first = Get-WcUpdateStatus $Tmp $sd 'auto'
+    Use-FakeGitHub $rels ''
+    $second = Get-WcUpdateStatus $Tmp $sd 'auto'
+    Check 'every launch asks GitHub again' ($first.latest.sha -eq (Sha 'b') -and $second.latest.sha -eq (Sha 'c')) "$($first.latest.sha) $($second.latest.sha)"
+    Check 'the skipped release stays skipped' ($second.skipped)
 
     # ---- install (offline, through the fake GitHub)
     $zip = Join-Path $Tmp 'release.zip'
