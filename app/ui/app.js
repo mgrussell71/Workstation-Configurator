@@ -1769,6 +1769,9 @@
   const PW_MODE = { sleep: 'Sleep', hibernate: 'Hibernate', mixed: 'Mixed' };
   const pwSides = () => (state.pw.read.caps.battery ? ['ac', 'dc'] : ['ac']);
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  // A row whose plugged-in and on-battery values differ holds { ac, dc }; otherwise one value for both.
+  const pwSplit = x => x !== null && typeof x === 'object';
+  const pwHasStandby = x => x === 'standby' || (pwSplit(x) && (x.ac === 'standby' || x.dc === 'standby'));
 
   // What Windows uses for a setting: its policy value if there is one, otherwise the plan's.
   function pwEff(r, key, side) {
@@ -1807,13 +1810,14 @@
     const modeOf = side => (standby === 'mixed' ? (side === 'ac' ? ac : dc) : standby);
     const pair = (key, f) => ({ ac: f(pwEff(r, key, 'ac')), dc: f(pwEff(r, key, 'dc')) });
     const idle = side => toMin(pwEff(r, modeOf(side) === 'hibernate' ? 'HIBERNATEIDLE' : 'STANDBYIDLE', side));
-    const btn = key => { const v = pwEff(r, key, 'ac'); return standby !== 'mixed' && v === PW_ACTION[standby] && (!r.caps.battery || pwEff(r, key, 'dc') === v) ? 'standby' : v; };
+    const btnSide = v => (standby !== 'mixed' && v === PW_ACTION[standby] ? 'standby' : v);
+    const btn = key => { const a = pwEff(r, key, 'ac'), d = pwEff(r, key, 'dc'); return r.caps.battery && a !== d ? { ac: btnSide(a), dc: btnSide(d) } : btnSide(a); };
+    const allow = side => (pwEff(r, 'ALLOWSTANDBY', side) === 0 ? 'blocked' : 'allowed');
     const mine = standby === 'hibernate' ? 'hib' : 'sleep', other = standby === 'hibernate' ? 'sleep' : 'hib';
-    const allowed = pwEff(r, 'ALLOWSTANDBY', 'ac');
     return {
       standby,
       standbyAfter: { ac: idle('ac'), dc: idle('dc') },
-      sleep: allowed === 0 ? 'blocked' : 'allowed',
+      sleep: r.caps.battery && allow('ac') !== allow('dc') ? { ac: allow('ac'), dc: allow('dc') } : allow('ac'),
       screen: pair('VIDEOIDLE', toMin), disk: pair('DISKIDLE', toMin),
       powerButton: btn('PBUTTONACTION'), sleepButton: btn('SBUTTONACTION'), lid: btn('LIDACTION'),
       menu: standby !== 'mixed' && pwMenuShown(r, mine) && !pwMenuShown(r, other) ? 'standby' : 'both',
@@ -1867,14 +1871,16 @@
           if (base.standby === 'hibernate') put('HIBERNATEIDLE', { ac: 0, dc: 0 });
         }
       }
-      if (ch.has('sleep')) put('ALLOWSTANDBY', f.sleep === 'blocked' ? { ac: 0, dc: 0 } : { ac: 1, dc: 1 });
+      const sv = x => (x === 'blocked' ? 0 : 1);
+      if (ch.has('sleep')) put('ALLOWSTANDBY', pwSplit(f.sleep) ? { ac: sv(f.sleep.ac), dc: sv(f.sleep.dc) } : { ac: sv(f.sleep), dc: sv(f.sleep) });
     }
     if (ch.has('screen')) put('VIDEOIDLE', f.screen, 60);
     if (ch.has('disk')) put('DISKIDLE', f.disk, 60);
     for (const [row, key] of [['powerButton', 'PBUTTONACTION'], ['sleepButton', 'SBUTTONACTION'], ['lid', 'LIDACTION']]) {
       if (!ch.has(row)) continue;
-      const v = f[row] === 'standby' ? PW_ACTION[mode] : f[row];
-      if (v != null) put(key, { ac: v, dc: v });
+      const act = x => (x === 'standby' ? PW_ACTION[mode] : x);
+      const pair = pwSplit(f[row]) ? { ac: act(f[row].ac), dc: act(f[row].dc) } : { ac: act(f[row]), dc: act(f[row]) };
+      if (pair.ac != null || pair.dc != null) put(key, pair);
     }
     if (ch.has('wakeTimers')) put('RTCWAKE', f.wakeTimers);
     if (ch.has('usb')) put('USBSUSPEND', f.usb);
@@ -1937,7 +1943,7 @@
     add('pwr-altf4', 'Alt+F4 window', g.altf4, 'signout', needs);
     add('pwr-other', 'Screen, hard disks, wake timers, USB and Fast Startup', g.other, anyPolicy.other ? 'reboot' : 'none');
     // The rows to mark: what you changed, and what does something else now because Standby mode changed.
-    const marks = new Set(Array.from(ch).filter(k => !same(f[k], base[k]) || k === 'standbyAfter' || k === 'menu' || f[k] === 'standby'));
+    const marks = new Set(Array.from(ch).filter(k => !same(f[k], base[k]) || k === 'standbyAfter' || k === 'menu' || pwHasStandby(f[k])));
     return { items, changed: marks };
   }
 
@@ -1994,7 +2000,11 @@
     const missing = key => !r.settings[key] || !r.settings[key].exists;
     const modeChoices = [['sleep', 'Sleep'], ['hibernate', 'Hibernate']].concat(mode === 'mixed' ? [['mixed', `Mixed: plugged in ${PW_MODE[pwStandbyOf(r, 'ac')]}, on battery ${PW_MODE[pwStandbyOf(r, 'dc')]}`]] : []);
     const btnChoices = key => (mode === 'mixed' ? [] : [['standby', `Standby mode (${modeWord})`]]).concat(pwWinChoices(r, key));
-    const btnRow = (k, key, name, has, what) => row(k, name, has ? '' : `This PC reports no ${what}.`, both(missing(key) ? '<span class="muted">Not on this PC</span>' : pwChoiceSelect(k, f[k], btnChoices(key), false, name)));
+    const btnCells = (k, key, name) => (missing(key) ? both('<span class="muted">Not on this PC</span>')
+      : pwSplit(f[k]) ? ['ac', 'dc'].map(s => `<td>${pwChoiceSelect(k + '.' + s, f[k][s], btnChoices(key), false, name + (s === 'ac' ? ' plugged in' : ' on battery'))}</td>`).join('')
+      : both(pwChoiceSelect(k, f[k], btnChoices(key), false, name)));
+    const btnRow = (k, key, name, has, what) => row(k, name, !has ? `This PC reports no ${what}.` : pwSplit(f[k]) ? 'Windows does something different plugged in and on battery.' : '', btnCells(k, key, name));
+    const sleepWord = x => `<span class="st ${x === 'blocked' ? 'ok' : ''}">${x === 'blocked' ? 'Blocked' : 'Allowed'}</span>`;
     let h2 = '';
     for (const [cls, text, pre] of notes) h2 += `<div class="banner ${cls}"><div>${esc(text)}${pre ? `<details class="pwsays"><summary>What Windows says</summary><pre class="log pwsays">${esc(pre)}</pre></details>` : ''}</div></div>`;
     const setups = state.config.settings.powerSetups;
@@ -2007,7 +2017,8 @@
       <thead><tr><th>Setting</th><th>${bat ? 'Plugged in' : 'This PC'}</th>${bat ? '<th>On battery</th>' : ''}<th></th></tr></thead><tbody>`;
     h2 += row('standby', 'Standby mode', 'What the PC does when it rests: Sleep keeps your work in memory and uses a little power; Hibernate saves it to disk and uses none.', both(pwChoiceSelect('standby', mode, modeChoices, false, 'Standby mode')));
     h2 += row('standbyAfter', 'Standby when idle', mode === 'mixed' ? 'Choose a Standby mode first.' : `Goes to ${modeWord.toLowerCase()} after this long without use.`, pairCells('standbyAfter', s => pwTimeSelect('standbyAfter', s, f.standbyAfter[s], mode === 'mixed')));
-    h2 += row('sleep', 'Sleep', mode === 'hibernate' ? 'Blocked with Hibernate, so the PC never sleeps by itself.' : '', both(mode === 'mixed' ? esc(f.sleep === 'blocked' ? 'Blocked' : 'Allowed') : `<span class="st ${f.sleep === 'blocked' ? 'ok' : ''}">${f.sleep === 'blocked' ? 'Blocked' : 'Allowed'}</span>`));
+    const sleepNote = pwSplit(f.sleep) ? 'Windows blocks it only ' + (f.sleep.ac === 'blocked' ? 'plugged in' : 'on battery') + '. Choose Sleep, then Hibernate again, to block it on both.' : mode === 'hibernate' ? 'Blocked with Hibernate, so the PC never sleeps by itself.' : '';
+    h2 += row('sleep', 'Sleep', sleepNote, pwSplit(f.sleep) ? ['ac', 'dc'].map(s => `<td>${sleepWord(f.sleep[s])}</td>`).join('') : both(sleepWord(f.sleep)));
     h2 += row('screen', 'Screen', 'Turns off after this long without use.', pairCells('screen', s => pwTimeSelect('screen', s, f.screen[s], missing('VIDEOIDLE'))));
     h2 += row('disk', 'Hard disks', 'Turn off after this long without use. It rarely matters for SSDs.', pairCells('disk', s => pwTimeSelect('disk', s, f.disk[s], missing('DISKIDLE'))));
     h2 += btnRow('powerButton', 'PBUTTONACTION', 'Power button', r.caps.powerButton, 'power button');
@@ -2042,7 +2053,8 @@
       f.sleep = v === 'hibernate' ? 'blocked' : 'allowed';
       // What did as Standby mode did before keeps doing so; a choice of its own (Shut down...) stays.
       const was = state.pw.base.standby;
-      for (const b of ['powerButton', 'sleepButton', 'lid']) if (f[b] === 'standby' || f[b] === PW_ACTION[was] || f[b] === PW_ACTION[v]) f[b] = 'standby';
+      const follow = x => (x === 'standby' || x === PW_ACTION[was] || x === PW_ACTION[v] ? 'standby' : x);
+      for (const b of ['powerButton', 'sleepButton', 'lid']) f[b] = pwSplit(f[b]) ? { ac: follow(f[b].ac), dc: follow(f[b].dc) } : follow(f[b]);
       f.menu = 'standby';
       f.altF4 = v === 'hibernate' ? 'standby' : 'windows';
     }
@@ -2134,6 +2146,8 @@
     if (!s) { renderPowerTab(); return; }
     const v = s.values, f = JSON.parse(JSON.stringify(p.base)), bat = p.read.caps.battery;
     for (const k of ['standby', 'powerButton', 'sleepButton', 'lid', 'menu', 'altF4', 'fastStartup', 'unattended', 'lock']) if (v[k] != null) f[k] = v[k];
+    // A button set differently plugged in and on battery: a PC without a battery takes the plugged-in one.
+    for (const k of ['powerButton', 'sleepButton', 'lid']) if (pwSplit(f[k]) && (!bat || f[k].ac === f[k].dc)) f[k] = f[k].ac;
     for (const k of ['standbyAfter', 'screen', 'disk', 'wakeTimers', 'usb']) {
       if (!v[k]) continue;
       if (v[k].ac != null) f[k].ac = v[k].ac;

@@ -187,6 +187,10 @@ t('wrong setup values are dropped, and a setup keeps a name and its own id', () 
   assert.strictEqual(new Set(r.map(s => s.id)).size, 3);
   assert.deepStrictEqual(T.cleanSetups([setup('a', 'P', { plan: { guid: '{' + G.toUpperCase() + '}', name: 'B' } })], newId)[0].values.plan.guid, G);
 });
+t('a button set differently plugged in and on battery keeps both, and a half-wrong one goes', () => {
+  const r = T.cleanSetups([setup('a', 'L', { lid: { ac: 'standby', dc: 1 }, powerButton: { ac: 3, dc: 3 }, sleepButton: { ac: 2, dc: 9 } })], newId)[0].values;
+  assert.deepStrictEqual(r, { lid: { ac: 'standby', dc: 1 }, powerButton: 3 });
+});
 t('setups: the same name is the same setup; new ones are added only when picked', () => {
   const mine = lib([], [], { powerSetups: [setup('m', 'Laptop', { standby: 'sleep' })] });
   const file = lib([], [], { powerSetups: [setup('f', 'laptop', { standby: 'hibernate' }), setup('g', 'Desk', { standby: 'sleep' })] });

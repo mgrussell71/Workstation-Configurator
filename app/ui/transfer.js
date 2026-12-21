@@ -94,7 +94,12 @@
       const p = { ac: whole(v[k].ac, SETUP_PAIRS[k]), dc: whole(v[k].dc, SETUP_PAIRS[k]) };
       if (p.ac !== null || p.dc !== null) o[k] = p;
     }
-    for (const k of SETUP_BUTTONS) if (v[k] === 'standby' || whole(v[k], 4) !== null) o[k] = v[k];
+    // A button is 'standby', a number, or { ac, dc } of those when it differs plugged in and on battery.
+    const btn = x => x === 'standby' || whole(x, 4) !== null;
+    for (const k of SETUP_BUTTONS) {
+      if (btn(v[k])) o[k] = v[k];
+      else if (isObj(v[k]) && btn(v[k].ac) && btn(v[k].dc)) o[k] = v[k].ac === v[k].dc ? v[k].ac : { ac: v[k].ac, dc: v[k].dc };
+    }
     if (isObj(v.plan) && typeof v.plan.guid === 'string' && GUID.test(v.plan.guid)) o.plan = { guid: low(v.plan.guid).replace(/[{}]/g, ''), name: text(v.plan.name).slice(0, 100) };
     if (typeof v.lock === 'boolean') o.lock = v.lock;
     return o;
