@@ -376,7 +376,8 @@ function Restore-WcPlanUndoEntry {
 
 # ---------------------------------------------------------------- power mode (Windows Settings > Power & battery)
 # Operation (op) shape: { action: 'powermode', ac: '<overlay guid>' or null, dc: ... } - null leaves that side alone.
-# Windows keeps the choice for each power source as text next to ActivePowerScheme; no value means Balanced.
+# Windows keeps the choice for each power source as text next to ActivePowerScheme (no value means Balanced), in a key only
+# its power service may write, so the app reads and sets it through powrprof.dll as Settings does.
 # Windows uses it only while the Balanced plan is active.
 $script:WcSchemesPath = 'SYSTEM\CurrentControlSet\Control\Power\User\PowerSchemes'
 $script:WcPowerModeBalanced = '00000000-0000-0000-0000-000000000000'
@@ -388,7 +389,7 @@ $script:WcPowerModes = [ordered]@{
 }
 $script:WcPowerModeValues = [ordered]@{ ac = 'ActiveOverlayAcPowerScheme'; dc = 'ActiveOverlayDcPowerScheme' }
 
-# The values as stored: text, or $null when there is none.
+# The values as stored: text, or $null when there is none. Only for reading where Windows has no function for it.
 function Get-WcPowerModeRaw {
     $out = [ordered]@{ ac = $null; dc = $null }
     $k = (Get-WcBaseKey 'HKLM').OpenSubKey($script:WcSchemesPath)
@@ -398,11 +399,18 @@ function Get-WcPowerModeRaw {
     return $out
 }
 
+# What Windows uses for each power source, as a lower-case GUID (all zeros = Balanced).
 function Get-WcPowerMode {
     Initialize-WcPower
-    $raw = Get-WcPowerModeRaw
-    $eff = { param($v) if ($v -and $v -match $script:WcGuidRx) { $Matches[1].ToLowerInvariant() } else { $script:WcPowerModeBalanced } }
-    return [ordered]@{ ac = (& $eff $raw.ac); dc = (& $eff $raw.dc); onAc = [WcPower.Api]::OnAc(); names = $script:WcPowerModes }
+    $raw = $null
+    $out = [ordered]@{ ac = $null; dc = $null; names = $script:WcPowerModes }
+    foreach ($s in 'ac', 'dc') {
+        $g = [Guid]::Empty
+        if ([WcPower.Api]::TryGetPowerMode(($s -eq 'ac'), [ref]$g)) { $out[$s] = ([string]$g).ToLowerInvariant(); continue }
+        if (-not $raw) { $raw = Get-WcPowerModeRaw }
+        $out[$s] = if ($raw[$s] -and $raw[$s] -match $script:WcGuidRx) { $Matches[1].ToLowerInvariant() } else { $script:WcPowerModeBalanced }
+    }
+    return $out
 }
 
 function Test-WcPowerModeOp {
@@ -412,21 +420,6 @@ function Test-WcPowerModeOp {
     $off = @(foreach ($s in 'ac', 'dc') { if ($Op.$s -and ([string]$Op.$s).Trim('{', '}').ToLowerInvariant() -ne $m[$s]) { $s } })
     if ($off.Count) { return New-WcOpStatus 'differs' $now "Power mode is $(($off | ForEach-Object { $script:WcPowerModes[$m[$_]] }) -join ', ')" }
     return New-WcOpStatus 'match' $now ''
-}
-
-# Writes the values, then tells Windows the one for the power source in use, so it counts now.
-function Set-WcPowerModeValues($Values) {
-    $k = (Get-WcBaseKey 'HKLM').OpenSubKey($script:WcSchemesPath, $true)
-    if (-not $k) { throw 'The power plans key cannot be opened for writing. Run the app as administrator.' }
-    try {
-        foreach ($s in 'ac', 'dc') {
-            if (-not $Values.Contains($s)) { continue }
-            if ($null -eq $Values[$s]) { $k.DeleteValue($script:WcPowerModeValues[$s], $false) }
-            else { $k.SetValue($script:WcPowerModeValues[$s], [string]$Values[$s], [Microsoft.Win32.RegistryValueKind]::String) }
-        }
-    } finally { $k.Close() }
-    $m = Get-WcPowerMode
-    $null = [WcPower.Api]::TrySetOverlay([Guid]($(if ($m.onAc) { $m.ac } else { $m.dc })))
 }
 
 function Invoke-WcPowerModeOp {
@@ -439,18 +432,18 @@ function Invoke-WcPowerModeOp {
         if (-not $script:WcPowerModes.Contains($g)) { throw "$g is not a power mode." }
         $vals[$s] = $g
     }
-    if ($vals.Count) { Set-WcPowerModeValues $vals }
+    foreach ($s in $vals.Keys) { [WcPower.Api]::SetPowerMode(($s -eq 'ac'), [Guid]$vals[$s]) }
 }
 
 function New-WcPowerModeUndoEntry {
-    $raw = Get-WcPowerModeRaw
-    return [ordered]@{ sig = 'powermode'; type = 'powermode'; path = 'Power mode'; name = ''; ac = $raw.ac; dc = $raw.dc }
+    $m = Get-WcPowerMode
+    return [ordered]@{ sig = 'powermode'; type = 'powermode'; path = 'Power mode'; name = ''; ac = $m.ac; dc = $m.dc }
 }
 
 function Restore-WcPowerModeUndoEntry {
     param($Entry)
     Initialize-WcPower
-    Set-WcPowerModeValues ([ordered]@{ ac = $Entry.ac; dc = $Entry.dc })
+    foreach ($s in 'ac', 'dc') { if ($Entry.$s) { [WcPower.Api]::SetPowerMode(($s -eq 'ac'), [Guid]([string]$Entry.$s)) } }
 }
 
 # ---------------------------------------------------------------- the Power tab: how this PC is set now

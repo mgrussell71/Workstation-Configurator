@@ -74,27 +74,36 @@ namespace WcPower
             else Check(PowerWriteDCValueIndex(IntPtr.Zero, ref scheme, ref sub, ref setting, value), "PowerWriteDCValueIndex");
         }
 
-        // Power mode (Windows Settings > Power & battery): makes an overlay count now, for the power source in use.
-        // Not documented by Microsoft; returns the Win32 error code instead of throwing.
+        // Power mode (Windows Settings > Power & battery), one for each power source. Windows keeps it in a key only
+        // its power service may write, so it is changed through these functions, as Settings does.
         [DllImport("powrprof.dll")]
-        static extern uint PowerSetActiveOverlayScheme(Guid overlaySchemeGuid);
+        static extern uint PowerGetUserConfiguredACPowerMode(out Guid mode);
 
-        public static uint TrySetOverlay(Guid overlay)
+        [DllImport("powrprof.dll")]
+        static extern uint PowerGetUserConfiguredDCPowerMode(out Guid mode);
+
+        [DllImport("powrprof.dll")]
+        static extern uint PowerSetUserConfiguredACPowerMode(ref Guid mode);
+
+        [DllImport("powrprof.dll")]
+        static extern uint PowerSetUserConfiguredDCPowerMode(ref Guid mode);
+
+        // False when this Windows has no such function or it fails.
+        public static bool TryGetPowerMode(bool ac, out Guid mode)
         {
-            try { return PowerSetActiveOverlayScheme(overlay); } catch (EntryPointNotFoundException) { return 127; }
+            mode = Guid.Empty;
+            try { return (ac ? PowerGetUserConfiguredACPowerMode(out mode) : PowerGetUserConfiguredDCPowerMode(out mode)) == 0; }
+            catch (EntryPointNotFoundException) { return false; }
         }
 
-        [StructLayout(LayoutKind.Sequential)]
-        struct SYSTEM_POWER_STATUS { public byte ACLineStatus, BatteryFlag, BatteryLifePercent, SystemStatusFlag; public int BatteryLifeTime, BatteryFullLifeTime; }
-
-        [DllImport("kernel32.dll")]
-        static extern bool GetSystemPowerStatus(out SYSTEM_POWER_STATUS status);
-
-        // True when the PC runs on mains power (or cannot tell).
-        public static bool OnAc()
+        public static void SetPowerMode(bool ac, Guid mode)
         {
-            SYSTEM_POWER_STATUS s;
-            return !GetSystemPowerStatus(out s) || s.ACLineStatus != 0;
+            try
+            {
+                if (ac) Check(PowerSetUserConfiguredACPowerMode(ref mode), "PowerSetUserConfiguredACPowerMode");
+                else Check(PowerSetUserConfiguredDCPowerMode(ref mode), "PowerSetUserConfiguredDCPowerMode");
+            }
+            catch (EntryPointNotFoundException) { throw new NotSupportedException("This version of Windows cannot set Power mode for each power source."); }
         }
 
         // Resolves "@%SystemRoot%\system32\powrprof.dll,-129,Fallback" style strings.
