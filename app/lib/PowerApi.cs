@@ -74,6 +74,29 @@ namespace WcPower
             else Check(PowerWriteDCValueIndex(IntPtr.Zero, ref scheme, ref sub, ref setting, value), "PowerWriteDCValueIndex");
         }
 
+        // Power mode (Windows Settings > Power & battery): makes an overlay count now, for the power source in use.
+        // Not documented by Microsoft; returns the Win32 error code instead of throwing.
+        [DllImport("powrprof.dll")]
+        static extern uint PowerSetActiveOverlayScheme(Guid overlaySchemeGuid);
+
+        public static uint TrySetOverlay(Guid overlay)
+        {
+            try { return PowerSetActiveOverlayScheme(overlay); } catch (EntryPointNotFoundException) { return 127; }
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct SYSTEM_POWER_STATUS { public byte ACLineStatus, BatteryFlag, BatteryLifePercent, SystemStatusFlag; public int BatteryLifeTime, BatteryFullLifeTime; }
+
+        [DllImport("kernel32.dll")]
+        static extern bool GetSystemPowerStatus(out SYSTEM_POWER_STATUS status);
+
+        // True when the PC runs on mains power (or cannot tell).
+        public static bool OnAc()
+        {
+            SYSTEM_POWER_STATUS s;
+            return !GetSystemPowerStatus(out s) || s.ACLineStatus != 0;
+        }
+
         // Resolves "@%SystemRoot%\system32\powrprof.dll,-129,Fallback" style strings.
         public static string Indirect(string s)
         {

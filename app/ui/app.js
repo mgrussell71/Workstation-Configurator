@@ -1752,7 +1752,7 @@
   // library, so Undo and the logs work as everywhere else. Lock on = Windows policy values (every plan, greyed out in
   // Settings); lock off = the power plan's values, and the policy values this tab manages are taken away.
   const PW = {
-    ids: ['pwr-plan', 'pwr-hibernate', 'pwr-standby', 'pwr-menu', 'pwr-altf4', 'pwr-other'],
+    ids: ['pwr-plan', 'pwr-mode', 'pwr-hibernate', 'pwr-standby', 'pwr-menu', 'pwr-altf4', 'pwr-other'],
     policyKey: 'HKLM\\SOFTWARE\\Policies\\Microsoft\\Power\\PowerSettings',
     menuKey: 'HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\FlyoutMenuSettings',
     menuPolicyKey: 'HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\Explorer',
@@ -1824,6 +1824,7 @@
       altF4: standby === 'hibernate' && r.altF4 === 64 ? 'standby' : 'windows',
       fastStartup: r.fastStartup === 0 ? 'off' : 'on',
       plan: r.active,
+      powerMode: { ac: r.powerMode ? r.powerMode.ac : null, dc: r.powerMode ? r.powerMode.dc : null },
       wakeTimers: pair('RTCWAKE', v => v), usb: pair('USBSUSPEND', v => v),
       unattended: r.unattended === 2 ? 'shown' : 'hidden',
       lock: pwLocked(r).n > 0
@@ -1852,7 +1853,7 @@
     const { read: r, plan: rp, base, form: f } = state.pw;
     const ch = pwChanged(base, f);
     const mode = f.standby;
-    const g = { plan: [], hibernate: [], standby: [], menu: [], altf4: [], other: [] };
+    const g = { plan: [], mode: [], hibernate: [], standby: [], menu: [], altf4: [], other: [] };
     const sides = ['ac', 'dc'];
     // What each setting should end up as. Starts as it is; rows you changed say otherwise.
     const want = {};
@@ -1931,12 +1932,21 @@
     if (ch.has('unattended')) { g.other.push({ action: 'set', path: PW.attrKey, name: 'Attributes', kind: 'DWord', data: f.unattended === 'shown' ? 2 : 1 }); anyPolicy.other = true; }
     // The plan first: the plan's values go to whichever plan is active when they are written.
     if (f.plan !== r.active) g.plan.push({ action: 'plan', scheme: f.plan });
+    // Power mode: one value for each power source; a PC without a battery gets the same on both.
+    const pm = r.powerMode;
+    if (pm && ch.has('powerMode')) {
+      const op = { action: 'powermode', ac: null, dc: null }, dc = r.caps.battery ? f.powerMode.dc : f.powerMode.ac;
+      if (f.powerMode.ac && f.powerMode.ac !== pm.ac) op.ac = f.powerMode.ac;
+      if (dc && dc !== pm.dc) op.dc = dc;
+      if (op.ac || op.dc) g.mode.push(op);
+    }
     const h = r.hibernation;
     if (mode === 'hibernate' && (!h.on || h.reduced)) g.hibernate.push({ action: 'hibernate', on: true, type: 'full' });
     const needs = g.hibernate.length && mode === 'hibernate' ? 'pwr-hibernate' : undefined;
     const items = [];
     const add = (id, name, ops, requires, need) => { if (ops.length) items.push(Object.assign({ id, type: 'power', name, requires, ops }, need ? { needs: need } : {})); };
     add('pwr-plan', 'Power plan', g.plan, 'none');
+    add('pwr-mode', 'Power mode', g.mode, 'none');
     add('pwr-hibernate', 'Hibernation', g.hibernate, 'none');
     add('pwr-standby', 'Standby mode, buttons and lid', g.standby, anyPolicy.standby ? 'reboot' : 'none', needs);
     add('pwr-menu', 'Power menu in Start', g.menu, 'explorer', needs);
@@ -2028,6 +2038,14 @@
     h2 += row('altF4', 'Alt+F4 window', 'The choice the Shut Down Windows window starts with.', both(pwChoiceSelect('altF4', f.altF4, mode === 'hibernate' ? [['standby', 'Hibernate'], ['windows', 'Windows default']] : [['windows', 'Windows default']], mode !== 'hibernate', 'Alt+F4 window')));
     h2 += row('fastStartup', 'Fast Startup', 'On: Shut down saves part of Windows for a quicker start. Off: every start is a fresh one. Hibernating works either way.', both(pwChoiceSelect('fastStartup', f.fastStartup, [['on', 'On'], ['off', 'Off']], false, 'Fast Startup')));
     h2 += row('plan', 'Power plan', f.lock ? 'With Lock on, the settings above count for every plan.' : 'The settings above go into this plan.', both(pwChoiceSelect('plan', f.plan, r.plans.map(x => [x.guid, x.name]), false, 'Power plan')));
+    if (r.powerMode) {
+      const names = r.powerMode.names, BALANCED = '381b4222-f694-41f0-9685-ff5bb260df2e';
+      // Windows 11 offers three; Better performance (Windows 10) is listed only where a PC has it now.
+      const pmChoices = s => Object.keys(names).filter(g => g !== '3af9b8d9-7c97-431d-ad78-34a8bfea439f' || f.powerMode[s] === g).map(g => [g, names[g]])
+        .concat(names[f.powerMode[s]] ? [] : [[f.powerMode[s], 'Other']]);
+      h2 += row('powerMode', 'Power mode', f.plan === BALANCED ? 'How much Windows favors battery life over speed (Settings, Power & battery).' : 'Windows uses Power mode only while the Balanced plan is active.',
+        pairCells('powerMode', s => pwChoiceSelect('powerMode.' + s, f.powerMode[s], pmChoices(s), false, 'Power mode')));
+    }
     h2 += row('wakeTimers', 'Wake timers', 'Let scheduled tasks and updates wake the PC.', pairCells('wakeTimers', s => missing('RTCWAKE') ? '<span class="muted">Not on this PC</span>' : pwChoiceSelect('wakeTimers.' + s, f.wakeTimers[s], pwWinChoices(r, 'RTCWAKE'), false, 'Wake timers')));
     h2 += row('usb', 'USB selective suspend', 'Lets Windows power down USB devices that are not in use. Turn it off if a mouse, dock or drive drops out.', pairCells('usb', s => missing('USBSUSPEND') ? '<span class="muted">Not on this PC</span>' : pwChoiceSelect('usb.' + s, f.usb[s], pwWinChoices(r, 'USBSUSPEND'), false, 'USB selective suspend')));
     h2 += row('unattended', 'Unattended sleep timeout', 'A setting Windows hides in Power Options: how soon the PC sleeps again after waking by itself.', both(pwChoiceSelect('unattended', f.unattended, [['shown', 'Shown in Power Options'], ['hidden', 'Hidden']], false, 'Unattended sleep timeout')));
@@ -2074,7 +2092,7 @@
     if (!items.length) return;
     const p = state.pw;
     const label = { standby: 'Standby mode', standbyAfter: 'Standby when idle', sleep: 'Sleep', screen: 'Screen', disk: 'Hard disks', powerButton: 'Power button', sleepButton: 'Sleep button', lid: 'Lid',
-      menu: 'Power menu in Start', altF4: 'Alt+F4 window', fastStartup: 'Fast Startup', plan: 'Power plan', wakeTimers: 'Wake timers', usb: 'USB selective suspend', unattended: 'Unattended sleep timeout', lock: 'Lock these settings' };
+      menu: 'Power menu in Start', altF4: 'Alt+F4 window', fastStartup: 'Fast Startup', plan: 'Power plan', powerMode: 'Power mode', wakeTimers: 'Wake timers', usb: 'USB selective suspend', unattended: 'Unattended sleep timeout', lock: 'Lock these settings' };
     const rows = Array.from(changed).filter(k => label[k]).map(k => `<li>${esc(label[k])}</li>`);
     if (items.some(i => i.id === 'pwr-hibernate')) rows.unshift('<li>Hibernation: on, with a full-size file</li>');
     const nOps = items.reduce((n, i) => n + i.ops.length, 0);
@@ -2112,10 +2130,10 @@
   function pwSetupFromForm() {
     const p = state.pw, f = p.form, plan = p.read.plans.find(x => x.guid === f.plan);
     const v = { screen: f.screen, disk: f.disk, powerButton: f.powerButton, sleepButton: f.sleepButton, lid: f.lid, menu: f.menu, altF4: f.altF4,
-      fastStartup: f.fastStartup, wakeTimers: f.wakeTimers, usb: f.usb, unattended: f.unattended, lock: f.lock };
+      fastStartup: f.fastStartup, wakeTimers: f.wakeTimers, usb: f.usb, unattended: f.unattended, lock: f.lock, powerMode: f.powerMode };
     if (f.standby !== 'mixed') { v.standby = f.standby; v.standbyAfter = f.standbyAfter; }
     if (plan) v.plan = { guid: plan.guid, name: plan.name };
-    if (!p.read.caps.battery) for (const k of ['standbyAfter', 'screen', 'disk', 'wakeTimers', 'usb']) if (v[k]) v[k] = { ac: v[k].ac, dc: null };
+    if (!p.read.caps.battery) for (const k of ['standbyAfter', 'screen', 'disk', 'wakeTimers', 'usb', 'powerMode']) if (v[k]) v[k] = { ac: v[k].ac, dc: null };
     return Transfer.cleanSetups([{ id: 'x', name: 'x', values: v }], randId)[0].values;
   }
 
@@ -2148,8 +2166,8 @@
     for (const k of ['standby', 'powerButton', 'sleepButton', 'lid', 'menu', 'altF4', 'fastStartup', 'unattended', 'lock']) if (v[k] != null) f[k] = v[k];
     // A button set differently plugged in and on battery: a PC without a battery takes the plugged-in one.
     for (const k of ['powerButton', 'sleepButton', 'lid']) if (pwSplit(f[k]) && (!bat || f[k].ac === f[k].dc)) f[k] = f[k].ac;
-    for (const k of ['standbyAfter', 'screen', 'disk', 'wakeTimers', 'usb']) {
-      if (!v[k]) continue;
+    for (const k of ['standbyAfter', 'screen', 'disk', 'wakeTimers', 'usb', 'powerMode']) {
+      if (!v[k] || !f[k]) continue;
       if (v[k].ac != null) f[k].ac = v[k].ac;
       if (bat && v[k].dc != null) f[k].dc = v[k].dc;
     }

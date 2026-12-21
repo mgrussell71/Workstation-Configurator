@@ -331,7 +331,7 @@ function Restore-WcHibernateUndoEntry {
 # ---------------------------------------------------------------- the active power plan
 # Operation (op) shape: { action: 'plan', scheme: '<plan guid>' } - makes that plan the active one.
 
-$script:WcPowerOverlays = @('961cc777-2547-4f9d-8174-7d86181b8a7a', '3af9b8d9-7c97-431d-ad78-34a8bfea439f', 'ded574b5-45a0-4f42-8737-46345c09c238')
+$script:WcPowerOverlays = @('961cc777-2547-4f9d-8174-7d86181b8a7a', '3af9b8d9-7c97-431d-ad78-34a8bfea439f', 'ded574b5-45a0-4f42-8737-46345c09c238')   # see power mode below
 function Get-WcPowerPlans {
     Initialize-WcPower
     $k = (Get-WcBaseKey 'HKLM').OpenSubKey('SYSTEM\CurrentControlSet\Control\Power\User\PowerSchemes')
@@ -372,6 +372,85 @@ function New-WcPlanUndoEntry {
 function Restore-WcPlanUndoEntry {
     param($Entry)
     Invoke-WcPlanOp ([pscustomobject]@{ scheme = $Entry.scheme })
+}
+
+# ---------------------------------------------------------------- power mode (Windows Settings > Power & battery)
+# Operation (op) shape: { action: 'powermode', ac: '<overlay guid>' or null, dc: ... } - null leaves that side alone.
+# Windows keeps the choice for each power source as text next to ActivePowerScheme; no value means Balanced.
+# Windows uses it only while the Balanced plan is active.
+$script:WcSchemesPath = 'SYSTEM\CurrentControlSet\Control\Power\User\PowerSchemes'
+$script:WcPowerModeBalanced = '00000000-0000-0000-0000-000000000000'
+$script:WcPowerModes = [ordered]@{
+    '961cc777-2547-4f9d-8174-7d86181b8a7a' = 'Best power efficiency'
+    '00000000-0000-0000-0000-000000000000' = 'Balanced'
+    '3af9b8d9-7c97-431d-ad78-34a8bfea439f' = 'Better performance'
+    'ded574b5-45a0-4f42-8737-46345c09c238' = 'Best performance'
+}
+$script:WcPowerModeValues = [ordered]@{ ac = 'ActiveOverlayAcPowerScheme'; dc = 'ActiveOverlayDcPowerScheme' }
+
+# The values as stored: text, or $null when there is none.
+function Get-WcPowerModeRaw {
+    $out = [ordered]@{ ac = $null; dc = $null }
+    $k = (Get-WcBaseKey 'HKLM').OpenSubKey($script:WcSchemesPath)
+    if ($k) {
+        try { foreach ($s in 'ac', 'dc') { $v = $k.GetValue($script:WcPowerModeValues[$s]); if ($null -ne $v) { $out[$s] = [string]$v } } } finally { $k.Close() }
+    }
+    return $out
+}
+
+function Get-WcPowerMode {
+    Initialize-WcPower
+    $raw = Get-WcPowerModeRaw
+    $eff = { param($v) if ($v -and $v -match $script:WcGuidRx) { $Matches[1].ToLowerInvariant() } else { $script:WcPowerModeBalanced } }
+    return [ordered]@{ ac = (& $eff $raw.ac); dc = (& $eff $raw.dc); onAc = [WcPower.Api]::OnAc(); names = $script:WcPowerModes }
+}
+
+function Test-WcPowerModeOp {
+    param($Op)
+    $m = Get-WcPowerMode
+    $now = [ordered]@{ powerMode = $true; ac = $m.ac; dc = $m.dc }
+    $off = @(foreach ($s in 'ac', 'dc') { if ($Op.$s -and ([string]$Op.$s).Trim('{', '}').ToLowerInvariant() -ne $m[$s]) { $s } })
+    if ($off.Count) { return New-WcOpStatus 'differs' $now "Power mode is $(($off | ForEach-Object { $script:WcPowerModes[$m[$_]] }) -join ', ')" }
+    return New-WcOpStatus 'match' $now ''
+}
+
+# Writes the values, then tells Windows the one for the power source in use, so it counts now.
+function Set-WcPowerModeValues($Values) {
+    $k = (Get-WcBaseKey 'HKLM').OpenSubKey($script:WcSchemesPath, $true)
+    if (-not $k) { throw 'The power plans key cannot be opened for writing. Run the app as administrator.' }
+    try {
+        foreach ($s in 'ac', 'dc') {
+            if (-not $Values.Contains($s)) { continue }
+            if ($null -eq $Values[$s]) { $k.DeleteValue($script:WcPowerModeValues[$s], $false) }
+            else { $k.SetValue($script:WcPowerModeValues[$s], [string]$Values[$s], [Microsoft.Win32.RegistryValueKind]::String) }
+        }
+    } finally { $k.Close() }
+    $m = Get-WcPowerMode
+    $null = [WcPower.Api]::TrySetOverlay([Guid]($(if ($m.onAc) { $m.ac } else { $m.dc })))
+}
+
+function Invoke-WcPowerModeOp {
+    param($Op)
+    Initialize-WcPower
+    $vals = [ordered]@{}
+    foreach ($s in 'ac', 'dc') {
+        if (-not $Op.$s) { continue }
+        $g = ([string]$Op.$s).Trim('{', '}').ToLowerInvariant()
+        if (-not $script:WcPowerModes.Contains($g)) { throw "$g is not a power mode." }
+        $vals[$s] = $g
+    }
+    if ($vals.Count) { Set-WcPowerModeValues $vals }
+}
+
+function New-WcPowerModeUndoEntry {
+    $raw = Get-WcPowerModeRaw
+    return [ordered]@{ sig = 'powermode'; type = 'powermode'; path = 'Power mode'; name = ''; ac = $raw.ac; dc = $raw.dc }
+}
+
+function Restore-WcPowerModeUndoEntry {
+    param($Entry)
+    Initialize-WcPower
+    Set-WcPowerModeValues ([ordered]@{ ac = $Entry.ac; dc = $Entry.dc })
 }
 
 # ---------------------------------------------------------------- the Power tab: how this PC is set now
@@ -442,5 +521,6 @@ function Get-WcPowerTab {
         altF4 = (Get-WcRegNumber 'HKCU\SOFTWARE\Policies\Microsoft\Windows\Explorer' 'PowerButtonAction')
         fastStartup = (Get-WcRegNumber 'HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Power' 'HiberbootEnabled')
         unattended = (Get-WcRegNumber $attr 'Attributes')
+        powerMode = (Get-WcPowerMode)
     }
 }

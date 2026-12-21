@@ -148,7 +148,7 @@ Saved Games, Links, Contacts, Searches) to one place, such as a folder in OneDri
   (saves it to disk, uses none). The power button, sleep button, lid, Start's power menu and the Alt+F4 window follow it, unless
   you give one of them its own choice. Choosing Hibernate turns hibernation on (full-size file) and blocks sleep.
 - Times for plugged in and, on PCs with a battery, on battery: standby when idle, screen, hard disks. Also Fast Startup, the power plan,
-  wake timers, USB selective suspend, and whether *Unattended sleep timeout* is shown in Power Options.
+  Power mode (Best power efficiency, Balanced, Best performance; it counts only with the Balanced plan), wake timers, USB selective suspend, and whether *Unattended sleep timeout* is shown in Power Options.
 - **Lock these settings**: Off stores them in the power plan, as Windows Settings does. On stores them as Windows policies, so they count for
   every plan and Windows Settings shows them greyed out.
 - **Save as setup...** keeps the table as a named setup (*Laptop*, *Always on*) in your library, so your other PCs can **use** it; settings a PC
@@ -192,7 +192,8 @@ can apply either state.
     { "action": "createKey",   "path": "HKCU\\Software\\NewThing" },
     { "action": "power", "subgroup": "238c9fa8-...", "setting": "7bc4a2f9-...", "label": "Sleep > ...", "ac": 0, "dc": 0 },
     { "action": "hibernate", "on": true },  // powercfg /hibernate on; "type": "full" also asks for a full-size file
-    { "action": "plan", "scheme": "381b4222-..." }  // makes this power plan the active one
+    { "action": "plan", "scheme": "381b4222-..." },  // makes this power plan the active one
+    { "action": "powermode", "ac": "ded574b5-...", "dc": null }  // Power mode plugged in / on battery; null = as is
   ],
   "offOps": [                        // optional: the reverse, same op format
     { "action": "set", "path": "HKCU\\Software\\...\\Advanced", "name": "HideFileExt", "kind": "DWord", "data": 1 }

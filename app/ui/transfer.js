@@ -23,6 +23,7 @@
     if (o.action === 'folder') return ['folder', low(o.folder), low(o.path)].join('|');
     if (o.action === 'hibernate') return 'hibernate|' + !!o.on + (o.type === 'full' ? '|full' : '');
     if (o.action === 'plan') return 'plan|' + low(o.scheme);
+    if (o.action === 'powermode') return 'powermode|' + low(o.ac) + '|' + low(o.dc);
     if (o.action === 'power') return ['power', low(o.subgroup), low(o.setting), o.ac, o.dc].join('|');
     return [o.action, low(o.path), low(o.name), o.kind || '', JSON.stringify(o.data == null ? '' : o.data)].join('|');
   }
@@ -69,6 +70,8 @@
         return [o.ac, o.dc].some(v => v != null && v !== '' && !/^\d+$/.test(String(v))) ? 'a power value is not a number' : '';
       case 'hibernate':
         return typeof o.on !== 'boolean' || (o.type != null && o.type !== 'full') ? 'a hibernation setting is not complete' : '';
+      case 'powermode':
+        return [o.ac, o.dc].some(v => v != null && !(typeof v === 'string' && POWER_MODES.includes(low(v)))) || (o.ac == null && o.dc == null) ? 'a power mode is not complete' : '';
       case 'plan':
         return typeof o.scheme !== 'string' || !GUID.test(o.scheme) ? 'a power plan is not complete' : '';
       case 'folder':
@@ -84,6 +87,8 @@
   const SETUP_PICKS = { standby: ['sleep', 'hibernate'], menu: ['standby', 'both'], altF4: ['standby', 'windows'], fastStartup: ['on', 'off'], unattended: ['shown', 'hidden'] };
   const SETUP_PAIRS = { standbyAfter: 71582788, screen: 71582788, disk: 71582788, wakeTimers: 2, usb: 1 };
   const SETUP_BUTTONS = ['powerButton', 'sleepButton', 'lid'];
+  // Power mode (Windows Settings > Power & battery): best power efficiency, balanced, better performance, best performance.
+  const POWER_MODES = ['961cc777-2547-4f9d-8174-7d86181b8a7a', '00000000-0000-0000-0000-000000000000', '3af9b8d9-7c97-431d-ad78-34a8bfea439f', 'ded574b5-45a0-4f42-8737-46345c09c238'];
   const whole = (v, max) => (Number.isInteger(v) && v >= 0 && v <= max ? v : null);
   function cleanSetupValues(v) {
     const o = {};
@@ -101,6 +106,10 @@
       else if (isObj(v[k]) && btn(v[k].ac) && btn(v[k].dc)) o[k] = v[k].ac === v[k].dc ? v[k].ac : { ac: v[k].ac, dc: v[k].dc };
     }
     if (isObj(v.plan) && typeof v.plan.guid === 'string' && GUID.test(v.plan.guid)) o.plan = { guid: low(v.plan.guid).replace(/[{}]/g, ''), name: text(v.plan.name).slice(0, 100) };
+    if (isObj(v.powerMode)) {
+      const m = x => (typeof x === 'string' && POWER_MODES.includes(low(x)) ? low(x) : null), p = { ac: m(v.powerMode.ac), dc: m(v.powerMode.dc) };
+      if (p.ac || p.dc) o.powerMode = p;
+    }
     if (typeof v.lock === 'boolean') o.lock = v.lock;
     return o;
   }
@@ -147,7 +156,7 @@
     if (labels) it.labels = labels; else delete it.labels;
     if (!Array.isArray(it.offOps)) delete it.offOps;
     const has = a => it.ops.some(o => o.action === a);
-    it.type = has('path') ? 'path' : has('folder') ? 'folder' : has('power') || has('hibernate') || has('plan') ? 'power' : 'registry';
+    it.type = has('path') ? 'path' : has('folder') ? 'folder' : has('power') || has('hibernate') || has('plan') || has('powermode') ? 'power' : 'registry';
     return it;
   }
   // Returns { config, exportedAt, skipped: [{ name, why }] } or throws with a message for the person importing.

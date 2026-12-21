@@ -88,6 +88,18 @@ Check 'plan undo entry holds the active plan' ($pu.type -eq 'plan' -and $pu.sche
 $tab = Get-WcPowerTab ''
 Check 'power tab: active plan and its settings' ($tab.active -eq $active -and $tab.settings.STANDBYIDLE.exists -and $null -ne $tab.settings.VIDEOIDLE.ac) ($tab | ConvertTo-Json -Depth 3 -Compress)
 Check 'power tab: hibernation agrees' ($tab.hibernation.on -eq $h.on)
+# Power mode: read only. An op for the current values matches; another value differs; nothing is written.
+$pm = Get-WcPowerMode
+Check 'power mode read for both power sources' ($pm.ac -match '^[0-9a-f-]{36}$' -and $pm.dc -match '^[0-9a-f-]{36}$' -and $pm.names.Count -eq 4) ($pm | ConvertTo-Json -Compress)
+Check 'power mode op: current values match' ((Test-WcOp ([pscustomobject]@{ action = 'powermode'; ac = $pm.ac; dc = $pm.dc })).status -eq 'match')
+$other = @($pm.names.Keys | Where-Object { $_ -ne $pm.ac })[0]
+Check 'power mode op: another mode differs' ((Test-WcOp ([pscustomobject]@{ action = 'powermode'; ac = $other; dc = $null })).status -eq 'differs')
+$raw = Get-WcPowerModeRaw
+$mu = New-WcUndoEntry ([pscustomobject]@{ action = 'powermode'; ac = $other; dc = $null }) 'unused'
+Check 'power mode undo entry holds the values as stored' ($mu.type -eq 'powermode' -and $mu.ac -eq $raw.ac -and $mu.dc -eq $raw.dc -and $mu.sig -eq 'powermode')
+Check 'power mode: a mode that is not one is refused before writing' (Throws { Invoke-WcPowerModeOp ([pscustomobject]@{ action = 'powermode'; ac = '11111111-2222-3333-4444-555555555555'; dc = $null }) })
+$after = Get-WcPowerModeRaw
+Check 'nothing changed: power mode values as before' ($after.ac -eq $raw.ac -and $after.dc -eq $raw.dc)
 Check 'nothing changed: still the same plan' ([string][WcPower.Api]::GetActiveScheme() -eq $active)
 
 Write-Host ''

@@ -119,7 +119,7 @@ try {
 
     # The Power tab reads this PC (it changes nothing).
     $pt = Api GET '/api/power/tab'
-    Check 'power tab reads plans and settings' (@($pt.plans).Count -ge 1 -and $pt.active -and $pt.settings.STANDBYIDLE.exists -and $null -ne $pt.caps -and $null -ne $pt.hibernation) ($pt | ConvertTo-Json -Depth 3 -Compress)
+    Check 'power tab reads plans and settings' (@($pt.plans).Count -ge 1 -and $pt.active -and $pt.settings.STANDBYIDLE.exists -and $null -ne $pt.caps -and $null -ne $pt.hibernation -and $pt.powerMode.ac) ($pt | ConvertTo-Json -Depth 3 -Compress)
     $pt2 = Api GET "/api/power/tab?scheme=$($pt.active)"
     Check 'power tab reads a chosen plan' ($pt2.scheme -eq $pt.active -and $pt2.settings.VIDEOIDLE.ac -eq $pt.settings.VIDEOIDLE.ac) ($pt2 | ConvertTo-Json -Depth 3 -Compress)
 

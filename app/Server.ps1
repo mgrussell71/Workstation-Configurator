@@ -167,6 +167,7 @@ function Format-WcOp($Op) {
         }
         'hibernate' { return "turn hibernation $(if ($Op.on) { 'on' } else { 'off' })$(if ($Op.on -and $Op.type -eq 'full') { ' (full-size file)' })" }
         'plan' { return "make $($Op.scheme) the active power plan" }
+        'powermode' { return "set Power mode: plugged in $(if ($Op.ac) { $script:WcPowerModes[[string]$Op.ac] } else { 'as is' }), on battery $(if ($Op.dc) { $script:WcPowerModes[[string]$Op.dc] } else { 'as is' })" }
         'folder' { return "redirect folder $($Op.folder) -> $($Op.path)" }
         'path' { return "$($Op.mode) $($Op.dir) ($(if ($Op.scope -eq 'machine') { 'System' } else { 'User' }) PATH)" }
         default { return "$($Op.action) $($Op.path)" }

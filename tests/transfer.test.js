@@ -191,6 +191,16 @@ t('a button set differently plugged in and on battery keeps both, and a half-wro
   const r = T.cleanSetups([setup('a', 'L', { lid: { ac: 'standby', dc: 1 }, powerButton: { ac: 3, dc: 3 }, sleepButton: { ac: 2, dc: 9 } })], newId)[0].values;
   assert.deepStrictEqual(r, { lid: { ac: 'standby', dc: 1 }, powerButton: 3 });
 });
+t('power mode: the op and the setup value are read, and wrong ones go', () => {
+  const PERF = 'ded574b5-45a0-4f42-8737-46345c09c238', EFF = '961cc777-2547-4f9d-8174-7d86181b8a7a';
+  const it = o => lib([{ id: 'm', type: 'registry', name: 'M', category: 'Power', requires: 'none', ops: [o] }]);
+  const r = roundTrip(it({ action: 'powermode', ac: PERF, dc: null }));
+  assert.deepStrictEqual([r.skipped.length, r.config.items[0].type], [0, 'power']);
+  for (const o of [{ action: 'powermode' }, { action: 'powermode', ac: G }, { action: 'powermode', ac: PERF, dc: 7 }])
+    assert.strictEqual(roundTrip(it(o)).skipped.length, 1, JSON.stringify(o));
+  const v = T.cleanSetups([setup('a', 'L', { powerMode: { ac: PERF.toUpperCase(), dc: EFF } }), setup('b', 'D', { powerMode: { ac: G, dc: 'x' } })], newId).map(s => s.values);
+  assert.deepStrictEqual(v, [{ powerMode: { ac: PERF, dc: EFF } }, {}]);
+});
 t('setups: the same name is the same setup; new ones are added only when picked', () => {
   const mine = lib([], [], { powerSetups: [setup('m', 'Laptop', { standby: 'sleep' })] });
   const file = lib([], [], { powerSetups: [setup('f', 'laptop', { standby: 'hibernate' }), setup('g', 'Desk', { standby: 'sleep' })] });
