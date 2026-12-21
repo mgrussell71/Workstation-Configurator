@@ -250,7 +250,8 @@ function Restore-WcPowerUndoEntry {
 }
 
 # ---------------------------------------------------------------- hibernation on or off
-# Operation (op) shape: { action: 'hibernate', on: true }
+# Operation (op) shape: { action: 'hibernate', on: true, type: 'full' }   (type is optional; 'full' also makes the
+# hibernation file full size: a "reduced" file only serves Fast Startup, and the PC cannot hibernate with it.)
 # It is not a registry value: setting HibernateEnabled alone did nothing in a test VM with Windows 11 25H2, because it does
 # not make the hibernation file. powercfg is Microsoft's documented way. The state is read from Windows, not the registry.
 # (VMware guests lose hibernation at every restart, also with powercfg, so staying on can only be tested on a real PC.)
@@ -271,21 +272,45 @@ function Invoke-WcPowercfg {
     if ($LASTEXITCODE -ne 0) { throw "Windows refused: $((@($out) -join ' ').Trim())" }
 }
 
+# What Windows says about its sleep states (powercfg /a). Its text is in the language of Windows, so it is only shown,
+# never read for meaning.
+function Get-WcSleepStatesText {
+    $ErrorActionPreference = 'Continue'
+    $out = & "$env:SystemRoot\System32\powercfg.exe" /a 2>&1 | ForEach-Object { "$_" }
+    $t = (@($out) -join "`n").Trim()
+    if ($t.Length -gt 2000) { $t = $t.Substring(0, 2000) }
+    return $t
+}
+
 function Test-WcHibernateOp {
     param($Op)
     $h = Get-WcHibernation
     $cur = [ordered]@{ hibernate = $true; on = $h.on }
-    if ($h.on -eq [bool]$Op.on) { return New-WcOpStatus 'match' $cur '' }
-    return New-WcOpStatus 'differs' $cur $(if ($h.supported) { '' } else { 'This PC does not support hibernation' })
+    if ($h.on -eq [bool]$Op.on) {
+        if ($Op.on -and [string]$Op.type -eq 'full' -and $h.reduced) { return New-WcOpStatus 'differs' $cur 'The hibernation file is reduced: only Fast Startup can use it' }
+        return New-WcOpStatus 'match' $cur ''
+    }
+    return New-WcOpStatus 'differs' $cur $(if ($h.supported -or $h.reduced) { '' } else { 'This PC does not support hibernation' })
 }
 
 function Invoke-WcHibernateOp {
     param($Op)
     $h = Get-WcHibernation
-    if ($h.on -eq [bool]$Op.on) { return }
-    if (-not $h.supported) { throw 'This PC does not support hibernation. Run powercfg /a in a terminal to see why.' }
-    Invoke-WcPowercfg @('/hibernate', $(if ($Op.on) { 'on' } else { 'off' }))
-    if ((Get-WcHibernation).on -ne [bool]$Op.on) { throw 'Windows accepted the change, but hibernation did not change.' }
+    $full = [bool]$Op.on -and [string]$Op.type -eq 'full'
+    if ($h.on -eq [bool]$Op.on -and -not ($full -and $h.reduced)) { return }
+    if (-not $Op.on) {
+        Invoke-WcPowercfg @('/hibernate', 'off')
+        if ((Get-WcHibernation).on) { throw 'Windows accepted the change, but hibernation did not change.' }
+        return
+    }
+    # A reduced file makes Windows report that it cannot hibernate, so try before giving up, and say why if it fails.
+    if (-not $h.supported -and -not $h.reduced) { throw "This PC cannot hibernate. Windows says:`n$(Get-WcSleepStatesText)" }
+    try {
+        if (-not $h.on -or $h.reduced) { Invoke-WcPowercfg @('/hibernate', 'on') }
+        if ($full -and (Get-WcHibernation).reduced) { Invoke-WcPowercfg @('/hibernate', '/type', 'full') }
+    } catch { throw "Hibernation could not be turned on. $($_.Exception.Message)" }
+    $a = Get-WcHibernation
+    if (-not $a.on -or ($full -and $a.reduced)) { throw "Windows accepted the change, but this PC still cannot hibernate. Windows says:`n$(Get-WcSleepStatesText)" }
 }
 
 function New-WcHibernateUndoEntry {
@@ -301,4 +326,121 @@ function Restore-WcHibernateUndoEntry {
     $h = Get-WcHibernation
     if ($Entry.reduced -and -not $h.reduced) { Invoke-WcPowercfg @('/hibernate', '/type', 'reduced') }
     elseif ([int]$Entry.size -ge 40 -and [int]$Entry.size -ne $h.size) { Invoke-WcPowercfg @('/hibernate', '/size', [string][int]$Entry.size) }
+}
+
+# ---------------------------------------------------------------- the active power plan
+# Operation (op) shape: { action: 'plan', scheme: '<plan guid>' } - makes that plan the active one.
+
+$script:WcPowerOverlays = @('961cc777-2547-4f9d-8174-7d86181b8a7a', '3af9b8d9-7c97-431d-ad78-34a8bfea439f', 'ded574b5-45a0-4f42-8737-46345c09c238')
+function Get-WcPowerPlans {
+    Initialize-WcPower
+    $k = (Get-WcBaseKey 'HKLM').OpenSubKey('SYSTEM\CurrentControlSet\Control\Power\User\PowerSchemes')
+    $list = New-Object System.Collections.Generic.List[object]
+    if ($k) {
+        try {
+            foreach ($n in $k.GetSubKeyNames()) {
+                # The power mode overlays (Best battery / Better performance / Best performance) live here too, but are not plans.
+                if ($n -match $script:WcGuidRx -and $script:WcPowerOverlays -notcontains $Matches[1].ToLowerInvariant()) { $g = $Matches[1].ToLowerInvariant(); $list.Add([ordered]@{ guid = $g; name = (Get-WcPowerSchemeName ([Guid]$g)) }) }
+            }
+        } finally { $k.Close() }
+    }
+    return @($list | Sort-Object { $_.name })
+}
+
+function Test-WcPlanOp {
+    param($Op)
+    Initialize-WcPower
+    $cur = [string][WcPower.Api]::GetActiveScheme()
+    $now = [ordered]@{ plan = $true; scheme = $cur; name = (Get-WcPowerSchemeName ([Guid]$cur)) }
+    if ($cur -eq ([string]$Op.scheme).ToLowerInvariant()) { return New-WcOpStatus 'match' $now '' }
+    return New-WcOpStatus 'differs' $now "The active plan is $($now.name)"
+}
+
+function Invoke-WcPlanOp {
+    param($Op)
+    $g = ([string]$Op.scheme).Trim('{', '}').ToLowerInvariant()
+    if (-not (@(Get-WcPowerPlans) | Where-Object { $_.guid -eq $g })) { throw "This PC has no power plan $g." }
+    [WcPower.Api]::SetActiveScheme([Guid]$g)
+}
+
+function New-WcPlanUndoEntry {
+    Initialize-WcPower
+    $cur = [string][WcPower.Api]::GetActiveScheme()
+    return [ordered]@{ sig = 'plan'; type = 'plan'; path = "Power plan ($(Get-WcPowerSchemeName ([Guid]$cur)))"; name = ''; scheme = $cur }
+}
+
+function Restore-WcPlanUndoEntry {
+    param($Entry)
+    Invoke-WcPlanOp ([pscustomobject]@{ scheme = $Entry.scheme })
+}
+
+# ---------------------------------------------------------------- the Power tab: how this PC is set now
+# key -> subgroup + setting GUID. The page decides what to change; this only reads.
+$script:WcPowerTabSettings = [ordered]@{
+    STANDBYIDLE   = @('238c9fa8-0aad-41ed-83f4-97be242c8f20', '29f6c1db-86da-48c5-9fdb-f2b67b1f44da')
+    HIBERNATEIDLE = @('238c9fa8-0aad-41ed-83f4-97be242c8f20', '9d7815a6-7ee4-497e-8888-515a05f02364')
+    ALLOWSTANDBY  = @('238c9fa8-0aad-41ed-83f4-97be242c8f20', 'abfc2519-3608-4c2a-94ea-171b0ed546ab')
+    RTCWAKE       = @('238c9fa8-0aad-41ed-83f4-97be242c8f20', 'bd3b718a-0680-4d9d-8ab2-e1d2b4ac806d')
+    VIDEOIDLE     = @('7516b95f-f776-4464-8c53-06167f40cc99', '3c0bc021-c8a8-4e07-a973-6b14cbcb2b7e')
+    DISKIDLE      = @('0012ee47-9041-4b5d-9b77-535fba8b1442', '6738e2c4-e8a5-4a42-b16a-e040e769756e')
+    PBUTTONACTION = @('4f971e89-eebd-4455-a8de-9e59040e7347', '7648efa3-dd9c-4e3e-b566-50f929386280')
+    SBUTTONACTION = @('4f971e89-eebd-4455-a8de-9e59040e7347', '96996bc0-ad50-47ec-923b-6f41874dd9eb')
+    LIDACTION     = @('4f971e89-eebd-4455-a8de-9e59040e7347', '5ca83367-6e45-459f-a27b-476b1d01c936')
+    USBSUSPEND    = @('2a737441-1930-4402-8d77-b2bebba308a3', '48e6b7a6-50f5-4782-a5d4-53bb8f07e226')
+}
+$script:WcPowerPolicyKey = 'HKLM\SOFTWARE\Policies\Microsoft\Power\PowerSettings'
+
+function Get-WcRegNumber([string]$Path, [string]$Name) {
+    try { $s = Get-WcValueState $Path $Name; if ($s.Exists) { return [long]$s.Data } } catch { }
+    return $null
+}
+
+# Scheme: the plan whose values to read (the active one if empty). Every setting is read on its own, so a setting this
+# PC does not have is reported as missing instead of failing the whole page.
+function Get-WcPowerTab {
+    param([string]$Scheme)
+    Initialize-WcPower
+    $c = [WcPower.Api]::Capabilities()
+    $active = [string][WcPower.Api]::GetActiveScheme()
+    $sch = if ($Scheme -match $script:WcGuidRx) { $Matches[1].ToLowerInvariant() } else { $active }
+    $settings = [ordered]@{}
+    foreach ($key in $script:WcPowerTabSettings.Keys) {
+        $sub = $script:WcPowerTabSettings[$key][0]; $set = $script:WcPowerTabSettings[$key][1]
+        try {
+            $info = Get-WcPowerInfo $sub $set
+            $pk = "$($script:WcPowerPolicyKey)\$set"
+            $settings[$key] = [ordered]@{
+                exists = $true; subgroup = $sub; setting = $set; name = $info.settingName; choices = $info.choices
+                ac = (Read-WcPowerValue ([Guid]$sch) $sub $set $true); dc = (Read-WcPowerValue ([Guid]$sch) $sub $set $false)
+                polAc = (Get-WcRegNumber $pk 'ACSettingIndex'); polDc = (Get-WcRegNumber $pk 'DCSettingIndex')
+            }
+        } catch { $settings[$key] = [ordered]@{ exists = $false; subgroup = $sub; setting = $set; error = $_.Exception.Message } }
+    }
+    $h = Get-WcHibernation
+    $aoac = [bool]$c[20]
+    $why = if (-not $h.on -or $h.reduced -or $aoac) { Get-WcSleepStatesText } else { '' }
+    # A full hibernation file takes about 40 percent of the memory (or the size set with powercfg /hibernate /size).
+    $disk = $null
+    try {
+        $ram = [double](Get-CimInstance Win32_ComputerSystem -ErrorAction Stop).TotalPhysicalMemory
+        $pct = if ($h.size -ge 40) { $h.size } else { 40 }
+        $file = 0
+        try { $fi = New-Object IO.FileInfo "$env:SystemDrive\hiberfil.sys"; if ($fi.Exists) { $file = $fi.Length } } catch { }
+        $free = (New-Object IO.DriveInfo $env:SystemDrive).AvailableFreeSpace
+        $disk = [ordered]@{ drive = $env:SystemDrive; free = $free; needed = [math]::Round($ram * $pct / 100); file = $file }
+    } catch { }
+    $exp = 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\FlyoutMenuSettings'
+    $pexp = 'HKLM\SOFTWARE\Policies\Microsoft\Windows\Explorer'
+    $attr = "HKLM\$($script:WcPowerSettingsKey)\238c9fa8-0aad-41ed-83f4-97be242c8f20\7bc4a2f9-d8fc-4469-b07b-33eb785aaca0"
+    return [ordered]@{
+        scheme = $sch; active = $active; plans = @(Get-WcPowerPlans)
+        caps = [ordered]@{ powerButton = [bool]$c[0]; sleepButton = [bool]$c[1]; lid = [bool]$c[2]; s3 = [bool]$c[5]; s4 = [bool]$c[6]; modernStandby = $aoac; battery = [bool]$c[30] }
+        hibernation = [ordered]@{ on = $h.on; supported = $h.supported; reduced = $h.reduced; size = $h.size; windowsSays = $why }
+        disk = $disk
+        settings = $settings
+        menu = [ordered]@{ hib = (Get-WcRegNumber $exp 'ShowHibernateOption'); sleep = (Get-WcRegNumber $exp 'ShowSleepOption'); polHib = (Get-WcRegNumber $pexp 'ShowHibernateOption'); polSleep = (Get-WcRegNumber $pexp 'ShowSleepOption') }
+        altF4 = (Get-WcRegNumber 'HKCU\SOFTWARE\Policies\Microsoft\Windows\Explorer' 'PowerButtonAction')
+        fastStartup = (Get-WcRegNumber 'HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Power' 'HiberbootEnabled')
+        unattended = (Get-WcRegNumber $attr 'Attributes')
+    }
 }

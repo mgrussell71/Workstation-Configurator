@@ -170,6 +170,54 @@ t('new groups follow yours', () => {
   assert.deepStrictEqual(T.merge(mine, cmp, src, all(cmp)).settings.categoryOrder, ['Z', 'C1']);
 });
 
+console.log('Power tab');
+const G = '381b4222-f694-41f0-9685-ff5bb260df2e';
+const setup = (id, name, values) => ({ id, name, values });
+t('power setups survive export and reading', () => {
+  const v = { standby: 'hibernate', standbyAfter: { ac: 0, dc: 15 }, screen: { ac: 10, dc: null }, powerButton: 'standby', lid: 3,
+    menu: 'standby', altF4: 'windows', fastStartup: 'off', wakeTimers: { ac: 0, dc: 2 }, usb: { ac: 1, dc: 1 }, unattended: 'shown', plan: { guid: G, name: 'Balanced' }, lock: true };
+  const c = lib([], [], { powerSetups: [setup('pws-1', 'Laptop', v)] });
+  assert.deepStrictEqual(roundTrip(c).config.settings.powerSetups, [setup('pws-1', 'Laptop', v)]);
+});
+t('wrong setup values are dropped, and a setup keeps a name and its own id', () => {
+  const bad = { standby: 'nap', standbyAfter: { ac: -1, dc: 1.5 }, screen: 'x', lid: 9, sleepButton: 'never', menu: 'all', plan: { guid: 'x' }, lock: 'yes', usb: { ac: 2 } };
+  const r = T.cleanSetups([setup('a', ' ', bad), setup('a', 'Two', {}), 'x', setup('', 'Three', null)], newId);
+  assert.deepStrictEqual(r.map(s => s.values), [{}, {}, {}]);
+  assert.strictEqual(r[0].name, 'Power setup');
+  assert.strictEqual(new Set(r.map(s => s.id)).size, 3);
+  assert.deepStrictEqual(T.cleanSetups([setup('a', 'P', { plan: { guid: '{' + G.toUpperCase() + '}', name: 'B' } })], newId)[0].values.plan.guid, G);
+});
+t('setups: the same name is the same setup; new ones are added only when picked', () => {
+  const mine = lib([], [], { powerSetups: [setup('m', 'Laptop', { standby: 'sleep' })] });
+  const file = lib([], [], { powerSetups: [setup('f', 'laptop', { standby: 'hibernate' }), setup('g', 'Desk', { standby: 'sleep' })] });
+  const cmp = T.compare(mine, file);
+  assert.deepStrictEqual(cmp.setups.map(r => r.state), ['differs', 'new']);
+  assert.deepStrictEqual(T.merge(mine, cmp, file, none).settings.powerSetups, mine.settings.powerSetups);
+  const m = T.merge(mine, cmp, file, Object.assign({}, none, { setups: new Set(['f', 'g']) })).settings.powerSetups;
+  assert.deepStrictEqual(m.map(s => [s.id, s.values.standby]), [['m', 'hibernate'], ['g', 'sleep']]);
+  assert.strictEqual(T.compare(file, file).setups.every(r => r.state === 'same'), true);
+});
+t('a library without setups gets none from a merge', () => {
+  const cmp = T.compare(src, src);
+  assert.strictEqual(T.merge(src, cmp, src, all(cmp)).settings.powerSetups, undefined);
+});
+t('the items the Power tab took over leave the library and its profiles', () => {
+  const moved = T.MOVED_TO_POWER_TAB[0];
+  const c = lib([reg('a', 'One', 1), reg(moved, 'Old', 1)], [prof('x', 'Work', ['a', moved], [moved]), prof('prf-hibernate', 'Hibernate', [moved])]);
+  T.dropMoved(c);
+  assert.deepStrictEqual([c.items.map(i => i.id), c.profiles.map(p => [p.id, p.items, p.off])], [['a'], [['x', ['a'], []]]]);
+  const s = JSON.parse(fs.readFileSync(path.join(__dirname, '../config/starter.json'), 'utf8').replace(/^\uFEFF/, ''));
+  assert.ok(!s.items.some(i => T.MOVED_TO_POWER_TAB.includes(i.id)));
+});
+t('plan and full-size hibernation ops are read, and refused when not complete', () => {
+  const it = o => lib([{ id: 'h', type: 'registry', name: 'P', category: 'Power', requires: 'none', ops: [o] }]);
+  const r = roundTrip(it({ action: 'plan', scheme: G }));
+  assert.deepStrictEqual([r.skipped.length, r.config.items[0].type], [0, 'power']);
+  assert.strictEqual(roundTrip(it({ action: 'hibernate', on: true, type: 'full' })).skipped.length, 0);
+  for (const o of [{ action: 'plan', scheme: 'Balanced' }, { action: 'plan' }, { action: 'hibernate', on: true, type: 'reduced' }])
+    assert.strictEqual(roundTrip(it(o)).skipped.length, 1, JSON.stringify(o));
+});
+
 console.log('Files that are wrong');
 const refused = (x, re) => assert.throws(() => T.read(typeof x === 'string' ? x : JSON.stringify(x), newId), re);
 t('other files are refused', () => {

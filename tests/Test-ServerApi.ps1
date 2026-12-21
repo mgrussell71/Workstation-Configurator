@@ -104,6 +104,25 @@ try {
     $na = Api POST '/api/apply' @{ items = @($nitem) }
     Check 'Off refused without offOps' (-not $na.results[0].ok) ($na | ConvertTo-Json -Depth 9 -Compress)
 
+    # needs: an item is not changed when the item it needs failed earlier in the same apply.
+    $nk = 'HKCU\Software\WorkstationConfiguratorTest\Needs'
+    $nA = [ordered]@{ id = 'itm-needa'; type = 'nosuchtype'; name = 'API needs A'; ops = @() }
+    $nB = [ordered]@{ id = 'itm-needb'; type = 'registry'; name = 'API needs B'; needs = 'itm-needa'
+        ops = @([ordered]@{ action = 'set'; path = $nk; name = 'B'; kind = 'DWord'; data = 1 }) }
+    $nC = [ordered]@{ id = 'itm-needc'; type = 'registry'; name = 'API needs C'
+        ops = @([ordered]@{ action = 'set'; path = $nk; name = 'C'; kind = 'DWord'; data = 1 }) }
+    $nr = Api POST '/api/apply' @{ items = @($nA, $nB, $nC) }
+    $nv = (Api POST '/api/reg/read' @{ path = $nk }).values
+    Check 'an item whose needed item failed is not changed' (-not $nr.results[1].ok -and "$($nr.results[1].errors)" -match 'API needs A' -and -not ($nv | Where-Object { $_.name -eq 'B' })) ($nr | ConvertTo-Json -Depth 9 -Compress)
+    Check '...and the others still are' ($nr.results[2].ok -and ($nv | Where-Object { $_.name -eq 'C' })) ($nr | ConvertTo-Json -Depth 9 -Compress)
+    $null = Api POST '/api/undo' @{ ids = @('itm-needc'); items = @() }
+
+    # The Power tab reads this PC (it changes nothing).
+    $pt = Api GET '/api/power/tab'
+    Check 'power tab reads plans and settings' (@($pt.plans).Count -ge 1 -and $pt.active -and $pt.settings.STANDBYIDLE.exists -and $null -ne $pt.caps -and $null -ne $pt.hibernation) ($pt | ConvertTo-Json -Depth 3 -Compress)
+    $pt2 = Api GET "/api/power/tab?scheme=$($pt.active)"
+    Check 'power tab reads a chosen plan' ($pt2.scheme -eq $pt.active -and $pt2.settings.VIDEOIDLE.ac -eq $pt.settings.VIDEOIDLE.ac) ($pt2 | ConvertTo-Json -Depth 3 -Compress)
+
     $pw = Api POST '/api/power/lookup' @{ query = 'SUB_SLEEP UNATTENDSLEEP' }
     Check 'power lookup' ($pw.settingName -eq 'System unattended sleep timeout' -and $null -ne $pw.ac) ($pw | ConvertTo-Json -Compress)
     $pbad = $null

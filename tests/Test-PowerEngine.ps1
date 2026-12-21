@@ -76,6 +76,20 @@ $u = New-WcUndoEntry $same 'unused'
 Check 'hibernate undo entry holds the state' ($u.type -eq 'hibernate' -and $u.on -eq $h.on -and $u.sig -eq (Get-WcOpSignature $other))
 Check 'nothing changed' ((Get-WcHibernation).on -eq $h.on)
 
+# Power plan and the Power tab: read only. The active plan is "set" to itself, which changes nothing.
+$plans = @(Get-WcPowerPlans)
+$active = [string][WcPower.Api]::GetActiveScheme()
+Check 'power plans listed, with the active one' (@($plans | Where-Object { $_.guid -eq $active }).Count -eq 1) ($plans | ConvertTo-Json -Compress)
+Check 'power mode overlays are not plans' (-not ($plans | Where-Object { $_.guid -eq 'ded574b5-45a0-4f42-8737-46345c09c238' }))
+$pop = [pscustomobject]@{ action = 'plan'; scheme = $active }
+Check 'plan op: the active plan matches' ((Test-WcOp $pop).status -eq 'match')
+$pu = New-WcUndoEntry $pop 'unused'
+Check 'plan undo entry holds the active plan' ($pu.type -eq 'plan' -and $pu.scheme -eq $active -and $pu.sig -eq (Get-WcOpSignature $pop))
+$tab = Get-WcPowerTab ''
+Check 'power tab: active plan and its settings' ($tab.active -eq $active -and $tab.settings.STANDBYIDLE.exists -and $null -ne $tab.settings.VIDEOIDLE.ac) ($tab | ConvertTo-Json -Depth 3 -Compress)
+Check 'power tab: hibernation agrees' ($tab.hibernation.on -eq $h.on)
+Check 'nothing changed: still the same plan' ([string][WcPower.Api]::GetActiveScheme() -eq $active)
+
 Write-Host ''
 Write-Host "Passed: $script:pass  Failed: $script:fail"
 if ($script:fail) { exit 1 }

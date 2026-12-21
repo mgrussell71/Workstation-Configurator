@@ -101,8 +101,8 @@ at the same moment, OneDrive will create a conflict copy; pick one and delete th
 - **Read from this PC**: browse to a key and capture its current values.
 - **Watch for changes**: take a snapshot, change something in Windows Settings, click Compare, and keep the
   registry changes you want. The snapshot scope and the list of noisy keys to ignore are editable.
-- **Power setting**: power plan settings (sleep timeouts, lid and button actions...) are stored per plan, not
-  as one registry value, so they have their own tab. Enter a setting GUID or alias (`SUB_SLEEP UNATTENDSLEEP`),
+- **Power setting**: any other power plan setting. These are stored per plan, not as one registry value, so they
+  are entered differently. Enter a setting GUID or alias (`SUB_SLEEP UNATTENDSLEEP`),
   a `...\Power\PowerSettings\...` registry path, or a whole `powercfg /setacvalueindex` command. The app checks
   that the setting exists on this PC, shows its range or choices and current values, and can also unhide it
   in Power Options.
@@ -138,12 +138,25 @@ Saved Games, Links, Contacts, Searches) to one place, such as a folder in OneDri
 - The rest of PATH is listed read-only, with missing folders and duplicates flagged.
 - Open a new command prompt afterwards; windows that are already open keep the old PATH.
 
+**Power**: the PC's power settings in one table, filled in from how this PC is set now. Change a row and click **Apply to this PC**
+(needs administrator rights).
+- **Standby mode** is what the PC does when it rests: **Sleep** (keeps your work in memory, uses a little power) or **Hibernate**
+  (saves it to disk, uses none). The power button, sleep button, lid, Start's power menu and the Alt+F4 window follow it, unless
+  you give one of them its own choice. Choosing Hibernate turns hibernation on (full-size file) and blocks sleep.
+- Times for plugged in and, on PCs with a battery, on battery: standby when idle, screen, hard disks. Also Fast Startup, the power plan,
+  wake timers, USB selective suspend, and whether *Unattended sleep timeout* is shown in Power Options.
+- **Lock these settings**: Off stores them in the power plan, as Windows Settings does. On stores them as Windows policies, so they count for
+  every plan and Windows Settings shows them greyed out.
+- **Save as setup...** keeps the table as a named setup (*Laptop*, *Always on*) in your library, so your other PCs can **use** it; settings a PC
+  does not have are left alone. Setups travel in the export file.
+- **Undo** puts back what this tab changed on this PC.
+
 **Profiles**: named subsets of the library (e.g. *Work laptop*, *Home desktop*, *VM*). For each toggle a profile
 can apply either state.
 
 **Export / Import**: move your whole configuration to another copy of this tool.
-- **Export to a file** saves the whole library (registry and power settings, PATH additions, folder redirections), the profiles and the
-  folder root to one `.json` file. It can also add a profile, *As set on <PC>*, with how this PC is set now.
+- **Export to a file** saves the whole library (registry and power settings, PATH additions, folder redirections), the profiles, the
+  power setups and the folder root to one `.json` file. It can also add a profile, *As set on <PC>*, with how this PC is set now.
 - **Import** shows what is in the file before anything changes. **Add to my library** brings in what is new; where the file and your library
   differ, yours stays unless you tick it. **Replace my library** makes it a copy of the file.
 - **Compare with the app's own settings** does the same with the settings that come with the app. After an update that adds settings or
@@ -174,7 +187,8 @@ can apply either state.
     { "action": "deleteKey",   "path": "HKCU\\Software\\OldThing" },
     { "action": "createKey",   "path": "HKCU\\Software\\NewThing" },
     { "action": "power", "subgroup": "238c9fa8-...", "setting": "7bc4a2f9-...", "label": "Sleep > ...", "ac": 0, "dc": 0 },
-    { "action": "hibernate", "on": true }   // powercfg /hibernate on
+    { "action": "hibernate", "on": true },  // powercfg /hibernate on; "type": "full" also asks for a full-size file
+    { "action": "plan", "scheme": "381b4222-..." }  // makes this power plan the active one
   ],
   "offOps": [                        // optional: the reverse, same op format
     { "action": "set", "path": "HKCU\\Software\\...\\Advanced", "name": "HideFileExt", "kind": "DWord", "data": 1 }
@@ -255,5 +269,5 @@ offered it, and the commit messages since a copy's version are shown as "What's 
 
 ## Roadmap (Phase 2)
 
-winget app installs, Windows optional features, services, choosing/importing whole power plans, environment variables,
+winget app installs, Windows optional features, services, importing whole power plans, environment variables,
 files and dotfiles, and *Export profile as a standalone .ps1* for unattended builds.

@@ -299,6 +299,15 @@ table.items.paths col.c-pact { width: 190px; }
 table.items.paths col.c-pflag { width: 270px; }
 table.items.paths td.mono { word-break: break-all; }
 
+/* Power tab */
+table.items.power col.c-pwname { width: 38%; }
+table.items.power col.c-pwmark { width: 110px; }
+table.items.power thead th { color: var(--change); font-weight: 700; font-size: var(--small); }
+table.items.power td select { max-width: 100%; }
+table.items.power td { vertical-align: middle; }
+pre.log.pwsays { min-height: 0; margin-top: 6px; font-weight: 400; }
+label.pwlock { color: var(--text); font-size: var(--body); font-weight: 600; }
+
 /* Appearance: each palette drawn small, in its own colours */
 #settingsDlg { width: min(900px, 94vw); }
 .modes { display: inline-flex; border: 1px solid var(--edge); border-radius: 6px; overflow: hidden; }

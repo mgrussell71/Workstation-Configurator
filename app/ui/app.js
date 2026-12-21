@@ -141,6 +141,7 @@
     readSel: new Set(),
     diff: null,
     power: null,
+    pw: null,             // the Power tab: { read, plan, base, form, setupId }
     folders: null,        // GET /api/folders: where each user folder points on this PC
     path: null            // GET /api/path: both PATHs on this PC
   };
@@ -179,6 +180,9 @@
     if (typeof out.settings.folderRoot !== 'string') out.settings.folderRoot = '';
     if (typeof out.settings.starterSeen !== 'string') out.settings.starterSeen = '';
     if (!Array.isArray(out.settings.categoryOrder)) out.settings.categoryOrder = [];
+    // The Power tab took over the hibernate items, Fast Startup and the unattended sleep timeout.
+    Transfer.dropMoved(out);
+    out.settings.powerSetups = Transfer.cleanSetups(out.settings.powerSetups, randId);
     // This group was split in two; keep its place.
     const was = out.settings.categoryOrder.indexOf('System and power');
     if (was >= 0) out.settings.categoryOrder.splice(was + 1, 0, ...['Power', 'System'].filter(x => !out.settings.categoryOrder.includes(x)));
@@ -235,14 +239,15 @@
   const opName = n => (n === '' || n == null ? '(Default)' : n);
   const isPower = o => o && o.action === 'power';
   const isHib = o => o && o.action === 'hibernate';
+  const isPlan = o => o && o.action === 'plan';
   const isFolder = o => o && o.action === 'folder';
   const isFolderItem = it => it && (it.type === 'folder' || (it.ops || []).some(isFolder));
   const isPath = o => o && o.action === 'path';
   const isPathItem = it => it && (it.type === 'path' || (it.ops || []).some(isPath));
   const scopeLabel = s => (s === 'machine' ? 'System PATH' : 'User PATH');
   const folderLabel = key => (FOLDERS.find(f => f[0] === key) || [key, key])[1];
-  const hivesOf = ops => Array.from(new Set(ops.map(o => isPower(o) ? 'Power plan' : isHib(o) ? 'Windows' : isFolder(o) ? 'User folder' : isPath(o) ? scopeLabel(o.scope) : String(o.path || '').split('\\')[0]))).join(', ');
-  const itemTypeOf = ops => (ops.some(isPath) ? 'path' : ops.some(isFolder) ? 'folder' : ops.some(o => isPower(o) || isHib(o)) ? 'power' : 'registry');
+  const hivesOf = ops => Array.from(new Set(ops.map(o => isPower(o) || isPlan(o) ? 'Power plan' : isHib(o) ? 'Windows' : isFolder(o) ? 'User folder' : isPath(o) ? scopeLabel(o.scope) : String(o.path || '').split('\\')[0]))).join(', ');
+  const itemTypeOf = ops => (ops.some(isPath) ? 'path' : ops.some(isFolder) ? 'folder' : ops.some(o => isPower(o) || isHib(o) || isPlan(o)) ? 'power' : 'registry');
   function fmtBytes(n) {
     n = Number(n) || 0;
     const u = ['bytes', 'KB', 'MB', 'GB', 'TB'];
@@ -364,7 +369,11 @@
         return;
       }
       if (isHib(o)) {
-        h += `<tr><td><span class="act power">${esc(ACTIONS.hibernate)}</span></td><td class="path">Runs <code>powercfg /hibernate ${o.on ? 'on' : 'off'}</code></td><td></td><td>${o.on ? 'On' : 'Off'}</td>${showSt ? `<td>${opStatusHtml(st.ops[i])}</td>` : ''}</tr>`;
+        h += `<tr><td><span class="act power">${esc(ACTIONS.hibernate)}</span></td><td class="path">Runs <code>powercfg /hibernate ${o.on ? 'on' : 'off'}</code>${o.on && o.type === 'full' ? ' and makes the file full size' : ''}</td><td></td><td>${o.on ? 'On' : 'Off'}</td>${showSt ? `<td>${opStatusHtml(st.ops[i])}</td>` : ''}</tr>`;
+        return;
+      }
+      if (isPlan(o)) {
+        h += `<tr><td><span class="act power">Power plan</span></td><td class="path mono">${esc(o.scheme)}</td><td></td><td>Active</td>${showSt ? `<td>${opStatusHtml(st.ops[i])}</td>` : ''}</tr>`;
         return;
       }
       const isVal = o.action === 'set' || o.action === 'deleteValue';
@@ -385,7 +394,8 @@
     if (s.status !== 'match') {
       if (s.current && s.current.folder) h += `<div class="cur">now: <code>${esc(s.current.path)}</code>${s.status === 'error' ? `<br><span class="muted">${esc(s.message)}</span>` : ''}</div>`;
       else if (s.current && s.current.pathEntry) h += `<div class="cur">${esc(s.message)}</div>`;
-      else if (s.current && s.current.hibernate) h += `<div class="cur">now: ${s.current.on ? 'On' : 'Off'}${s.message ? `<br><span class="muted">${esc(s.message)}</span>` : ''}</div>`;
+      else if (s.current && s.current.plan) h += `<div class="cur">now: ${esc(s.current.name)}</div>`;
+      else if (s.current && s.current.hibernate) h +=`<div class="cur">now: ${s.current.on ? 'On' : 'Off'}${s.message ? `<br><span class="muted">${esc(s.message)}</span>` : ''}</div>`;
       else if (s.current && s.current.power) h += `<div class="cur">now: ${powerPair(s.current.ac, s.current.dc, s.current.units)}<br><span class="muted">${esc(s.message)}</span></div>`;
       else if (s.current) h += `<div class="cur">now: ${fmtData(s.current.kind, s.current.data)}</div>`;
       else if (s.message) h += `<div class="cur">${esc(s.message)}</div>`;
@@ -573,6 +583,7 @@
     if (name === 'transfer' && state.transfer) { state.transfer.cmp = Transfer.compare(state.config, state.transfer.file.config); renderTransfer(); }
     if (name === 'folders') { renderFolders(); loadFolders(true); }
     if (name === 'path') { renderPath(); loadPath(true); }
+    if (name === 'power') { renderPowerTab(); loadPowerTab(); }
     if (name === 'add') renderAddProfileSelect();
   }
 
@@ -1671,6 +1682,411 @@
     loadPath(false);
   }
 
+  // ------------------------------------------------------------------ power
+  // One table for how this PC rests and saves power, filled in with what Windows does now (GET /api/power/tab).
+  // Apply changes only what differs, through the normal Apply as built-in items (ids pwr-*) that are never in the
+  // library, so Undo and the logs work as everywhere else. Lock on = Windows policy values (every plan, greyed out in
+  // Settings); lock off = the power plan's values, and the policy values this tab manages are taken away.
+  const PW = {
+    ids: ['pwr-plan', 'pwr-hibernate', 'pwr-standby', 'pwr-menu', 'pwr-altf4', 'pwr-other'],
+    policyKey: 'HKLM\\SOFTWARE\\Policies\\Microsoft\\Power\\PowerSettings',
+    menuKey: 'HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\FlyoutMenuSettings',
+    menuPolicyKey: 'HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\Explorer',
+    altF4Key: 'HKCU\\SOFTWARE\\Policies\\Microsoft\\Windows\\Explorer',
+    fastKey: 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Power',
+    attrKey: 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\Power\\PowerSettings\\238c9fa8-0aad-41ed-83f4-97be242c8f20\\7bc4a2f9-d8fc-4469-b07b-33eb785aaca0',
+    // Settings that go with Standby mode: they wait for hibernation to work (see "needs" in Server.ps1).
+    standbyKeys: ['STANDBYIDLE', 'HIBERNATEIDLE', 'ALLOWSTANDBY', 'PBUTTONACTION', 'SBUTTONACTION', 'LIDACTION'],
+    // Rows that follow Standby mode when it changes.
+    follows: ['standbyAfter', 'sleep', 'powerButton', 'sleepButton', 'lid', 'menu', 'altF4']
+  };
+  const PW_TIMES = [0, 1, 2, 3, 5, 10, 15, 20, 25, 30, 45, 60, 90, 120, 180, 240, 300, 360];
+  const PW_ACTION = { sleep: 1, hibernate: 2 };   // Windows' numbers for what the lid and the buttons do
+  const PW_MODE = { sleep: 'Sleep', hibernate: 'Hibernate', mixed: 'Mixed' };
+  const pwSides = () => (state.pw.read.caps.battery ? ['ac', 'dc'] : ['ac']);
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+  // What Windows uses for a setting: its policy value if there is one, otherwise the plan's.
+  function pwEff(r, key, side) {
+    const s = r.settings[key];
+    if (!s || !s.exists) return null;
+    const p = side === 'ac' ? s.polAc : s.polDc;
+    return p != null ? p : s[side];
+  }
+  // Hibernate when sleep is blocked, or when the PC never sleeps but does hibernate after a while.
+  function pwStandbyOf(r, side) {
+    if (pwEff(r, 'ALLOWSTANDBY', side) === 0) return 'hibernate';
+    if (pwEff(r, 'STANDBYIDLE', side) === 0 && pwEff(r, 'HIBERNATEIDLE', side) > 0) return 'hibernate';
+    return 'sleep';
+  }
+  function pwMenuShown(r, which) {
+    const m = r.menu, pol = which === 'hib' ? m.polHib : m.polSleep, v = which === 'hib' ? m.hib : m.sleep;
+    return pol != null ? pol !== 0 : v != null ? v !== 0 : which === 'sleep';
+  }
+  // Settings that are Windows policies now. All of them: locked. Some: partly locked.
+  function pwLocked(r) {
+    let n = 0, of = 0;
+    for (const k of Object.keys(r.settings)) {
+      const s = r.settings[k];
+      if (!s.exists) continue;
+      of++;
+      if (s.polAc != null || s.polDc != null) n++;
+    }
+    return { n, of, partly: n > 0 && n < of };
+  }
+  const toMin = v => (v == null ? null : Math.round(v / 60));
+
+  // The table's values from what Windows does now.
+  function pwModel(r) {
+    const ac = pwStandbyOf(r, 'ac'), dc = r.caps.battery ? pwStandbyOf(r, 'dc') : ac;
+    const standby = ac === dc ? ac : 'mixed';
+    const modeOf = side => (standby === 'mixed' ? (side === 'ac' ? ac : dc) : standby);
+    const pair = (key, f) => ({ ac: f(pwEff(r, key, 'ac')), dc: f(pwEff(r, key, 'dc')) });
+    const idle = side => toMin(pwEff(r, modeOf(side) === 'hibernate' ? 'HIBERNATEIDLE' : 'STANDBYIDLE', side));
+    const btn = key => { const v = pwEff(r, key, 'ac'); return standby !== 'mixed' && v === PW_ACTION[standby] && (!r.caps.battery || pwEff(r, key, 'dc') === v) ? 'standby' : v; };
+    const mine = standby === 'hibernate' ? 'hib' : 'sleep', other = standby === 'hibernate' ? 'sleep' : 'hib';
+    const allowed = pwEff(r, 'ALLOWSTANDBY', 'ac');
+    return {
+      standby,
+      standbyAfter: { ac: idle('ac'), dc: idle('dc') },
+      sleep: allowed === 0 ? 'blocked' : 'allowed',
+      screen: pair('VIDEOIDLE', toMin), disk: pair('DISKIDLE', toMin),
+      powerButton: btn('PBUTTONACTION'), sleepButton: btn('SBUTTONACTION'), lid: btn('LIDACTION'),
+      menu: standby !== 'mixed' && pwMenuShown(r, mine) && !pwMenuShown(r, other) ? 'standby' : 'both',
+      altF4: standby === 'hibernate' && r.altF4 === 64 ? 'standby' : 'windows',
+      fastStartup: r.fastStartup === 0 ? 'off' : 'on',
+      plan: r.active,
+      wakeTimers: pair('RTCWAKE', v => v), usb: pair('USBSUSPEND', v => v),
+      unattended: r.unattended === 2 ? 'shown' : 'hidden',
+      lock: pwLocked(r).n > 0
+    };
+  }
+
+  async function loadPowerTab() {
+    let r;
+    try { r = await api('GET', '/api/power/tab'); } catch (e) { toast(e.message, 'error'); return; }
+    const base = pwModel(r);
+    const keep = state.pw && state.pw.setupId;
+    state.pw = { read: r, plan: r, base, form: JSON.parse(JSON.stringify(base)), setupId: keep || '' };
+    renderPowerTab();
+  }
+
+  // Which rows differ from what this PC has now. Rows that follow Standby mode count as changed when it changes.
+  function pwChanged(base, f) {
+    const moved = f.standby !== base.standby;
+    const out = new Set();
+    for (const k of Object.keys(f)) if (!same(f[k], base[k]) || (moved && PW.follows.includes(k))) out.add(k);
+    return out;
+  }
+
+  // Every change to make, as ops, grouped into the built-in items that Apply runs in order.
+  function pwPlanOps() {
+    const { read: r, plan: rp, base, form: f } = state.pw;
+    const ch = pwChanged(base, f);
+    const mode = f.standby;
+    const g = { plan: [], hibernate: [], standby: [], menu: [], altf4: [], other: [] };
+    const sides = ['ac', 'dc'];
+    // What each setting should end up as. Starts as it is; rows you changed say otherwise.
+    const want = {};
+    for (const k of Object.keys(r.settings)) if (r.settings[k].exists) want[k] = { ac: pwEff(r, k, 'ac'), dc: pwEff(r, k, 'dc') };
+    const put = (key, pair, mul) => {
+      if (!want[key] || !pair) return;
+      for (const s of sides) if (pair[s] != null && (s === 'ac' || r.caps.battery)) want[key][s] = pair[s] * (mul || 1);
+      if (!r.caps.battery && pair.ac != null && PW.standbyKeys.includes(key) && key !== 'STANDBYIDLE' && key !== 'HIBERNATEIDLE') want[key].dc = pair.ac * (mul || 1);
+    };
+    if (mode !== 'mixed') {
+      if (ch.has('standbyAfter')) {
+        if (mode === 'hibernate') { put('HIBERNATEIDLE', f.standbyAfter, 60); put('STANDBYIDLE', { ac: 0, dc: 0 }); }
+        else {
+          put('STANDBYIDLE', f.standbyAfter, 60);
+          // Coming from Hibernate: its idle timer would still hibernate the PC.
+          if (base.standby === 'hibernate') put('HIBERNATEIDLE', { ac: 0, dc: 0 });
+        }
+      }
+      if (ch.has('sleep')) put('ALLOWSTANDBY', f.sleep === 'blocked' ? { ac: 0, dc: 0 } : { ac: 1, dc: 1 });
+    }
+    if (ch.has('screen')) put('VIDEOIDLE', f.screen, 60);
+    if (ch.has('disk')) put('DISKIDLE', f.disk, 60);
+    for (const [row, key] of [['powerButton', 'PBUTTONACTION'], ['sleepButton', 'SBUTTONACTION'], ['lid', 'LIDACTION']]) {
+      if (!ch.has(row)) continue;
+      const v = f[row] === 'standby' ? PW_ACTION[mode] : f[row];
+      if (v != null) put(key, { ac: v, dc: v });
+    }
+    if (ch.has('wakeTimers')) put('RTCWAKE', f.wakeTimers);
+    if (ch.has('usb')) put('USBSUSPEND', f.usb);
+    let anyPolicy = { standby: false, other: false };
+    for (const k of Object.keys(want)) {
+      const s = r.settings[k], grp = PW.standbyKeys.includes(k) ? 'standby' : 'other', w = want[k];
+      const pol = { ac: s.polAc, dc: s.polDc };
+      if (f.lock) {
+        for (const side of sides) {
+          if (w[side] == null || pol[side] === w[side]) continue;
+          g[grp].push({ action: 'set', path: `${PW.policyKey}\\${s.setting}`, name: side === 'ac' ? 'ACSettingIndex' : 'DCSettingIndex', kind: 'DWord', data: w[side] });
+          anyPolicy[grp] = true;
+        }
+      } else {
+        const ps = rp.settings[k];
+        if (ps && ps.exists) {
+          const op = { action: 'power', subgroup: s.subgroup, setting: s.setting, label: s.name, ac: null, dc: null };
+          for (const side of sides) if (w[side] != null && ps[side] !== w[side]) op[side] = w[side];
+          if (op.ac != null || op.dc != null) g[grp].push(op);
+        }
+        for (const side of sides) {
+          if (pol[side] == null) continue;
+          g[grp].push({ action: 'deleteValue', path: `${PW.policyKey}\\${s.setting}`, name: side === 'ac' ? 'ACSettingIndex' : 'DCSettingIndex' });
+          anyPolicy[grp] = true;
+        }
+      }
+    }
+    // Start's power menu.
+    let show = { hib: pwMenuShown(r, 'hib'), sleep: pwMenuShown(r, 'sleep') };
+    if (mode !== 'mixed' && ch.has('menu')) show = f.menu === 'both' ? { hib: true, sleep: true } : { hib: mode === 'hibernate', sleep: mode === 'sleep' };
+    for (const [w, name] of [['hib', 'ShowHibernateOption'], ['sleep', 'ShowSleepOption']]) {
+      const pol = w === 'hib' ? r.menu.polHib : r.menu.polSleep;
+      if (f.lock) {
+        if (pol == null || (pol !== 0) !== show[w]) g.menu.push({ action: 'set', path: PW.menuPolicyKey, name, kind: 'DWord', data: show[w] ? 1 : 0 });
+      } else {
+        const v = w === 'hib' ? r.menu.hib : r.menu.sleep;
+        if ((v != null ? v !== 0 : w === 'sleep') !== show[w]) g.menu.push({ action: 'set', path: PW.menuKey, name, kind: 'DWord', data: show[w] ? 1 : 0 });
+        if (pol != null) g.menu.push({ action: 'deleteValue', path: PW.menuPolicyKey, name });
+      }
+    }
+    // The choice the Alt+F4 window starts with. Only Hibernate has a known number; otherwise Windows picks.
+    if (ch.has('altF4')) {
+      const v = mode === 'hibernate' && f.altF4 === 'standby' ? 64 : null;
+      if (v == null && r.altF4 != null) g.altf4.push({ action: 'deleteValue', path: PW.altF4Key, name: 'PowerButtonAction' });
+      if (v != null && r.altF4 !== v) g.altf4.push({ action: 'set', path: PW.altF4Key, name: 'PowerButtonAction', kind: 'DWord', data: v });
+    }
+    if (ch.has('fastStartup')) g.other.push({ action: 'set', path: PW.fastKey, name: 'HiberbootEnabled', kind: 'DWord', data: f.fastStartup === 'on' ? 1 : 0 });
+    if (ch.has('unattended')) { g.other.push({ action: 'set', path: PW.attrKey, name: 'Attributes', kind: 'DWord', data: f.unattended === 'shown' ? 2 : 1 }); anyPolicy.other = true; }
+    // The plan first: the plan's values go to whichever plan is active when they are written.
+    if (f.plan !== r.active) g.plan.push({ action: 'plan', scheme: f.plan });
+    const h = r.hibernation;
+    if (mode === 'hibernate' && (!h.on || h.reduced)) g.hibernate.push({ action: 'hibernate', on: true, type: 'full' });
+    const needs = g.hibernate.length && mode === 'hibernate' ? 'pwr-hibernate' : undefined;
+    const items = [];
+    const add = (id, name, ops, requires, need) => { if (ops.length) items.push(Object.assign({ id, type: 'power', name, requires, ops }, need ? { needs: need } : {})); };
+    add('pwr-plan', 'Power plan', g.plan, 'none');
+    add('pwr-hibernate', 'Hibernation', g.hibernate, 'none');
+    add('pwr-standby', 'Standby mode, buttons and lid', g.standby, anyPolicy.standby ? 'reboot' : 'none', needs);
+    add('pwr-menu', 'Power menu in Start', g.menu, 'explorer', needs);
+    add('pwr-altf4', 'Alt+F4 window', g.altf4, 'signout', needs);
+    add('pwr-other', 'Screen, hard disks, wake timers, USB and Fast Startup', g.other, anyPolicy.other ? 'reboot' : 'none');
+    // The rows to mark: what you changed, and what does something else now because Standby mode changed.
+    const marks = new Set(Array.from(ch).filter(k => !same(f[k], base[k]) || k === 'standbyAfter' || k === 'menu' || f[k] === 'standby'));
+    return { items, changed: marks };
+  }
+
+  // ---- drawing the Power tab
+  function pwTimeLabel(n) {
+    if (n == null) return 'Unknown';
+    if (n === 0) return 'Never';
+    return n >= 60 && n % 60 === 0 ? `${n / 60} hour${n === 60 ? '' : 's'}` : `${n} min`;
+  }
+  function pwTimeSelect(field, side, v, disabled) {
+    const list = PW_TIMES.includes(v) || v == null ? PW_TIMES : PW_TIMES.concat(v).sort((a, b) => a - b);
+    return `<select data-pw="${field}.${side}" aria-label="${esc(field)} ${side === 'ac' ? 'plugged in' : 'on battery'}" ${disabled ? 'disabled' : ''}>${v == null ? '<option value="">Unknown</option>' : ''}${list.map(n => `<option value="${n}" ${n === v ? 'selected' : ''}>${esc(pwTimeLabel(n))}</option>`).join('')}</select>`;
+  }
+  function pwChoiceSelect(field, v, choices, disabled, label) {
+    return `<select data-pw="${field}" aria-label="${esc(label)}" ${disabled ? 'disabled' : ''}>${choices.map(([k, t]) => `<option value="${esc(k)}" ${String(k) === String(v) ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>`;
+  }
+  const pwWinChoices = (r, key) => ((r.settings[key] && r.settings[key].choices) || []).map(c => [c.index, c.name]);
+
+  function renderPowerTab() {
+    const box = $('#powerView');
+    const p = state.pw;
+    if (!p) { box.innerHTML = '<div class="empty">Reading the power settings of this PC...</div>'; return; }
+    const r = p.read, f = p.form, base = p.base, bat = r.caps.battery;
+    const { items, changed } = pwPlanOps();
+    const nOps = items.reduce((n, i) => n + i.ops.length, 0);
+    const mode = f.standby, modeWord = PW_MODE[mode];
+    const notes = [];
+    if (!state.info.isAdmin) notes.push(['bad', 'The app is not running as administrator, so it cannot change power settings. Restart it with Start.cmd and approve the prompt.']);
+    const h = r.hibernation;
+    if (mode === 'hibernate' && (!h.on || h.reduced)) {
+      if (h.reduced) notes.push(['warn', 'The hibernation file is reduced: Windows keeps only enough for Fast Startup, so the PC cannot hibernate. Apply makes it full size.']);
+      else if (!h.supported) notes.push(['bad', 'This PC may not be able to hibernate. Apply tries, and if it does not work, Standby mode, sleep, the buttons, the lid and the menus are left as they are.', h.windowsSays]);
+      else notes.push(['warn', 'Hibernation is off. Apply turns it on first. If that does not work, Standby mode, sleep, the buttons, the lid and the menus are left as they are.']);
+      const d = r.disk;
+      if (d && d.free < Math.max(0, d.needed - d.file) + 1073741824) notes.push(['warn', `Only ${fmtBytes(d.free)} is free on ${d.drive}. The hibernation file needs about ${fmtBytes(d.needed)}.`]);
+    }
+    if (r.caps.modernStandby) notes.push(['warn', 'This PC uses Modern Standby, a kind of sleep in which it stays connected. Blocking sleep and changing the buttons may not stop it completely. Windows says:', h.windowsSays]);
+    const lk = pwLocked(r);
+    if (lk.partly) notes.push(['warn', `Only ${lk.n} of ${lk.of} of these settings are locked by Windows policy. Apply locks all of them, or unlocks all of them if you untick Lock these settings.`]);
+    else if (base.lock) notes.push(['ok', 'These settings are locked by Windows policy, by this app or by your organization. If your organization manages this PC, it may set them back.']);
+    // A row: name, what it is, the plugged-in and battery cells (or one cell for both).
+    const mark = k => (changed.has(k) ? '<span class="pill other" title="Apply changes this on this PC">Changes</span>' : '');
+    const row = (k, name, note, cells) => `<tr class="item"><td class="name"><b>${esc(name)}</b>${note ? `<div class="notes">${esc(note)}</div>` : ''}</td>${cells}<td>${mark(k)}</td></tr>`;
+    const both = html => `<td colspan="${bat ? 2 : 1}">${html}</td>`;
+    const pairCells = (k, fn) => pwSides().map(s => `<td>${fn(s)}</td>`).join('');
+    const missing = key => !r.settings[key] || !r.settings[key].exists;
+    const modeChoices = [['sleep', 'Sleep'], ['hibernate', 'Hibernate']].concat(mode === 'mixed' ? [['mixed', `Mixed: plugged in ${PW_MODE[pwStandbyOf(r, 'ac')]}, on battery ${PW_MODE[pwStandbyOf(r, 'dc')]}`]] : []);
+    const btnChoices = key => (mode === 'mixed' ? [] : [['standby', `Standby mode (${modeWord})`]]).concat(pwWinChoices(r, key));
+    const btnRow = (k, key, name, has, what) => row(k, name, has ? '' : `This PC reports no ${what}.`, both(missing(key) ? '<span class="muted">Not on this PC</span>' : pwChoiceSelect(k, f[k], btnChoices(key), false, name)));
+    let h2 = '';
+    for (const [cls, text, pre] of notes) h2 += `<div class="banner ${cls}"><div>${esc(text)}${pre ? `<pre class="log pwsays">${esc(pre)}</pre>` : ''}</div></div>`;
+    const setups = state.config.settings.powerSetups;
+    h2 += `<div class="card"><div class="row">
+      <label class="inline">Setup <select id="pwSetup"><option value="">Choose a setup to use on this PC</option>${setups.map(s => `<option value="${esc(s.id)}" ${s.id === p.setupId ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></label>
+      <button id="pwSave" title="Keep the values in the table under a name, to use them on your other PCs">Save as setup...</button>
+      ${p.setupId ? '<button id="pwDelSetup" class="small ghost danger">Delete setup</button>' : ''}
+      <span class="spacer"></span><span class="muted small">Setups are kept in your library, so every PC that uses it sees them.</span></div></div>`;
+    h2 += `<table class="items power"><colgroup><col class="c-pwname">${bat ? '<col><col>' : '<col>'}<col class="c-pwmark"></colgroup>
+      <thead><tr><th>Setting</th><th>${bat ? 'Plugged in' : 'This PC'}</th>${bat ? '<th>On battery</th>' : ''}<th></th></tr></thead><tbody>`;
+    h2 += row('standby', 'Standby mode', 'What the PC does when it rests: Sleep keeps your work in memory and uses a little power; Hibernate saves it to disk and uses none.', both(pwChoiceSelect('standby', mode, modeChoices, false, 'Standby mode')));
+    h2 += row('standbyAfter', 'Standby when idle', mode === 'mixed' ? 'Choose a Standby mode first.' : `Goes to ${modeWord.toLowerCase()} after this long without use.`, pairCells('standbyAfter', s => pwTimeSelect('standbyAfter', s, f.standbyAfter[s], mode === 'mixed')));
+    h2 += row('sleep', 'Sleep', mode === 'hibernate' ? 'Blocked with Hibernate, so the PC never sleeps by itself.' : '', both(mode === 'mixed' ? esc(f.sleep === 'blocked' ? 'Blocked' : 'Allowed') : `<span class="st ${f.sleep === 'blocked' ? 'ok' : ''}">${f.sleep === 'blocked' ? 'Blocked' : 'Allowed'}</span>`));
+    h2 += row('screen', 'Screen', 'Turns off after this long without use.', pairCells('screen', s => pwTimeSelect('screen', s, f.screen[s], missing('VIDEOIDLE'))));
+    h2 += row('disk', 'Hard disks', 'Turn off after this long without use. It rarely matters for SSDs.', pairCells('disk', s => pwTimeSelect('disk', s, f.disk[s], missing('DISKIDLE'))));
+    h2 += btnRow('powerButton', 'PBUTTONACTION', 'Power button', r.caps.powerButton, 'power button');
+    h2 += btnRow('sleepButton', 'SBUTTONACTION', 'Sleep button', r.caps.sleepButton, 'sleep button');
+    h2 += btnRow('lid', 'LIDACTION', 'Lid', r.caps.lid, 'lid');
+    h2 += row('menu', 'Power menu in Start', 'Also the power menu on the sign-in screen.', both(pwChoiceSelect('menu', f.menu, mode === 'mixed' ? [['both', 'Sleep and Hibernate']] : [['standby', `${modeWord} only`], ['both', 'Sleep and Hibernate']], mode === 'mixed', 'Power menu in Start')));
+    h2 += row('altF4', 'Alt+F4 window', 'The choice the Shut Down Windows window starts with.', both(pwChoiceSelect('altF4', f.altF4, mode === 'hibernate' ? [['standby', 'Hibernate'], ['windows', 'Windows default']] : [['windows', 'Windows default']], mode !== 'hibernate', 'Alt+F4 window')));
+    h2 += row('fastStartup', 'Fast Startup', 'On: Shut down saves part of Windows for a quicker start. Off: every start is a fresh one. Hibernating works either way.', both(pwChoiceSelect('fastStartup', f.fastStartup, [['on', 'On'], ['off', 'Off']], false, 'Fast Startup')));
+    h2 += row('plan', 'Power plan', f.lock ? 'With Lock on, the settings above count for every plan.' : 'The settings above go into this plan.', both(pwChoiceSelect('plan', f.plan, r.plans.map(x => [x.guid, x.name]), false, 'Power plan')));
+    h2 += row('wakeTimers', 'Wake timers', 'Let scheduled tasks and updates wake the PC.', pairCells('wakeTimers', s => missing('RTCWAKE') ? '<span class="muted">Not on this PC</span>' : pwChoiceSelect('wakeTimers.' + s, f.wakeTimers[s], pwWinChoices(r, 'RTCWAKE'), false, 'Wake timers')));
+    h2 += row('usb', 'USB selective suspend', 'Lets Windows power down USB devices that are not in use. Turn it off if a mouse, dock or drive drops out.', pairCells('usb', s => missing('USBSUSPEND') ? '<span class="muted">Not on this PC</span>' : pwChoiceSelect('usb.' + s, f.usb[s], pwWinChoices(r, 'USBSUSPEND'), false, 'USB selective suspend')));
+    h2 += row('unattended', 'Unattended sleep timeout', 'A setting Windows hides in Power Options: how soon the PC sleeps again after waking by itself.', both(pwChoiceSelect('unattended', f.unattended, [['shown', 'Shown in Power Options'], ['hidden', 'Hidden']], false, 'Unattended sleep timeout')));
+    h2 += '</tbody></table>';
+    const undoable = PW.ids.concat(Transfer.MOVED_TO_POWER_TAB).filter(id => state.undoIds.has(id));
+    h2 += `<div class="card"><label class="inline pwlock"><input type="checkbox" id="pwLock" ${f.lock ? 'checked' : ''}> Lock these settings</label>
+      <p class="hint">On: stored as Windows policies, so they count for every power plan and Windows Settings shows them greyed out. Off: stored in the power plan like Windows Settings does, and you can still change them there; another plan has its own.</p>
+      <div class="row"><button id="pwApply" class="primary" ${nOps ? '' : 'disabled'}>${nOps ? `Apply to this PC (${plural(changed.size || nOps, 'change')})` : 'Nothing to change'}</button>
+      <button id="pwReset" ${nOps ? '' : 'disabled'}>Start again from this PC</button>
+      <button id="pwUndo" class="undo" ${undoable.length ? '' : 'disabled'} title="Put back what this PC had before the Power tab, or the older hibernate items, changed it">Undo</button>
+      <span class="spacer"></span><span id="pwResult"></span></div></div>`;
+    box.innerHTML = h2;
+  }
+
+  // A change in the table. Standby mode decides what Sleep is.
+  function pwEdit(el) {
+    const f = state.pw.form, [k, side] = el.dataset.pw.split('.');
+    let v = el.value;
+    if (v === '') v = null;
+    else if (/^\d+$/.test(v) && k !== 'plan') v = Number(v);
+    if (side) f[k] = Object.assign({}, f[k], { [side]: v }); else f[k] = v;
+    if (k === 'standby') {
+      f.sleep = v === 'hibernate' ? 'blocked' : 'allowed';
+      // What did as Standby mode did before keeps doing so; a choice of its own (Shut down...) stays.
+      const was = state.pw.base.standby;
+      for (const b of ['powerButton', 'sleepButton', 'lid']) if (f[b] === 'standby' || f[b] === PW_ACTION[was] || f[b] === PW_ACTION[v]) f[b] = 'standby';
+      f.menu = 'standby';
+      f.altF4 = v === 'hibernate' ? 'standby' : 'windows';
+    }
+    if (k === 'plan') return pwLoadPlan();
+    renderPowerTab();
+  }
+  // The table's values go into the plan chosen in it, so compare with that plan's values.
+  async function pwLoadPlan() {
+    const p = state.pw;
+    if (p.form.plan === p.read.active) { p.plan = p.read; renderPowerTab(); return; }
+    try { p.plan = await api('GET', '/api/power/tab?scheme=' + encodeURIComponent(p.form.plan)); } catch (e) { toast(e.message, 'error'); }
+    renderPowerTab();
+  }
+
+  async function pwApply() {
+    const { items, changed } = pwPlanOps();
+    if (!items.length) return;
+    const p = state.pw;
+    const label = { standby: 'Standby mode', standbyAfter: 'Standby when idle', sleep: 'Sleep', screen: 'Screen', disk: 'Hard disks', powerButton: 'Power button', sleepButton: 'Sleep button', lid: 'Lid',
+      menu: 'Power menu in Start', altF4: 'Alt+F4 window', fastStartup: 'Fast Startup', plan: 'Power plan', wakeTimers: 'Wake timers', usb: 'USB selective suspend', unattended: 'Unattended sleep timeout', lock: 'Lock these settings' };
+    const rows = Array.from(changed).filter(k => label[k]).map(k => `<li>${esc(label[k])}</li>`);
+    if (items.some(i => i.id === 'pwr-hibernate')) rows.unshift('<li>Hibernation: on, with a full-size file</li>');
+    const nOps = items.reduce((n, i) => n + i.ops.length, 0);
+    const body = `<p>Change these on <b>${esc(state.info.machine)}</b> (${plural(nOps, 'Windows setting')})?</p><ul>${rows.join('') || '<li>Finish locking or unlocking the settings</li>'}</ul>
+      <p class="muted">What this PC has now is saved first, so Undo on this tab can put it back.</p>` +
+      (p.form.standby === 'hibernate' && items.some(i => i.id === 'pwr-hibernate') ? '<p class="muted">Hibernation is turned on first. If that does not work, nothing that hibernates is changed.</p>' : '');
+    if (!(await confirmDialog('Apply power settings', body, 'Apply'))) return;
+    const r = await busy('Applying power settings...', () => api('POST', '/api/apply', { items }));
+    if (!r) return;
+    const failed = r.results.filter(x => !x.ok);
+    await refreshUndo();
+    await loadPowerTab();
+    const next = { explorer: 'Restart Explorer to see the new power menu.', signout: 'Sign out and back in for the Alt+F4 window.', reboot: 'Restart the PC so every change counts.' }[r.requires] || '';
+    const res = $('#pwResult');
+    if (failed.length) {
+      const names = Object.fromEntries(items.map(i => [i.id, i.name]));
+      toast(failed.map(x => `${names[x.id]}: ${x.errors.join('; ')}`).join('\n'), 'error');
+      if (res) res.innerHTML = `<span class="st bad">${esc(plural(failed.length, 'part'))} did not work.</span> <button class="link" data-pwlog="${esc(r.log)}">view log</button>`;
+    } else if (res) res.innerHTML = `<span class="st ok">Applied.</span> ${esc(next)} <button class="link" data-pwlog="${esc(r.log)}">view log</button>`;
+  }
+
+  async function pwUndo() {
+    const ids = PW.ids.concat(Transfer.MOVED_TO_POWER_TAB).filter(id => state.undoIds.has(id));
+    if (!ids.length) return;
+    if (!(await confirmDialog('Undo power settings', `<p>Put back the power settings <b>${esc(state.info.machine)}</b> had before the Power tab${ids.some(id => !id.startsWith('pwr-')) ? ' and the older hibernate items' : ''} changed them?</p>`, 'Undo'))) return;
+    const r = await busy('Restoring power settings...', () => api('POST', '/api/undo', { ids, items: [] }));
+    if (!r) return;
+    const bad = r.results.filter(x => !x.ok);
+    await refreshUndo();
+    await loadPowerTab();
+    toast(bad.length ? 'Some settings could not be put back:\n' + bad.map(x => x.errors.join('; ')).join('\n') : 'Put back. Restart the PC so every change counts.', bad.length ? 'error' : '');
+  }
+
+  // ---- setups: the table's values under a name, in the library
+  function pwSetupFromForm() {
+    const p = state.pw, f = p.form, plan = p.read.plans.find(x => x.guid === f.plan);
+    const v = { screen: f.screen, disk: f.disk, powerButton: f.powerButton, sleepButton: f.sleepButton, lid: f.lid, menu: f.menu, altF4: f.altF4,
+      fastStartup: f.fastStartup, wakeTimers: f.wakeTimers, usb: f.usb, unattended: f.unattended, lock: f.lock };
+    if (f.standby !== 'mixed') { v.standby = f.standby; v.standbyAfter = f.standbyAfter; }
+    if (plan) v.plan = { guid: plan.guid, name: plan.name };
+    if (!p.read.caps.battery) for (const k of ['standbyAfter', 'screen', 'disk', 'wakeTimers', 'usb']) if (v[k]) v[k] = { ac: v[k].ac, dc: null };
+    return Transfer.cleanSetups([{ id: 'x', name: 'x', values: v }], randId)[0].values;
+  }
+
+  async function pwSaveSetup() {
+    const p = state.pw, cur = state.config.settings.powerSetups.find(s => s.id === p.setupId);
+    const body = `<p>Keep the values in the table as a setup, to use on your other PCs.</p>
+      <label>Name<input id="pwSetupName" maxlength="80" value="${esc(cur ? cur.name : state.info.machine + ' power')}"></label>
+      <p class="muted">A setup with the same name is replaced.</p>`;
+    const dlg = confirmDialog('Save as setup', body, 'Save');
+    $('#pwSetupName').select();
+    if (!(await dlg)) return;
+    const name = $('#pwSetupName').value.trim().slice(0, 80) || 'Power setup';
+    const list = state.config.settings.powerSetups;
+    let s = list.find(x => x.name.toLowerCase() === name.toLowerCase());
+    if (!s) { s = { id: randId('pws-'), name, values: {} }; list.push(s); }
+    s.values = pwSetupFromForm();
+    p.setupId = s.id;
+    await saveConfig();
+    renderPowerTab();
+    toast(`Saved the setup "${name}".`);
+  }
+
+  // Fill the table from a setup. What the setup leaves out stays as this PC has it.
+  async function pwUseSetup(id) {
+    const p = state.pw;
+    p.setupId = id;
+    const s = state.config.settings.powerSetups.find(x => x.id === id);
+    if (!s) { renderPowerTab(); return; }
+    const v = s.values, f = JSON.parse(JSON.stringify(p.base)), bat = p.read.caps.battery;
+    for (const k of ['standby', 'powerButton', 'sleepButton', 'lid', 'menu', 'altF4', 'fastStartup', 'unattended', 'lock']) if (v[k] != null) f[k] = v[k];
+    for (const k of ['standbyAfter', 'screen', 'disk', 'wakeTimers', 'usb']) {
+      if (!v[k]) continue;
+      if (v[k].ac != null) f[k].ac = v[k].ac;
+      if (bat && v[k].dc != null) f[k].dc = v[k].dc;
+    }
+    if (f.standby !== 'mixed') f.sleep = f.standby === 'hibernate' ? 'blocked' : 'allowed';
+    let note = '';
+    if (v.plan) {
+      const m = p.read.plans.find(x => x.guid === v.plan.guid) || p.read.plans.find(x => x.name.toLowerCase() === String(v.plan.name).toLowerCase());
+      if (m) f.plan = m.guid; else note = `This PC has no plan "${v.plan.name}", so the plan stays as it is.`;
+    }
+    p.form = f;
+    await pwLoadPlan();
+    toast(`The table now shows "${s.name}". Nothing has changed yet: check it and click Apply.` + (note ? '\n' + note : ''), note ? 'error' : '');
+  }
+
+  async function pwDeleteSetup() {
+    const p = state.pw, s = state.config.settings.powerSetups.find(x => x.id === p.setupId);
+    if (!s || !(await confirmDialog('Delete setup', `<p>Delete the setup <b>${esc(s.name)}</b> from your library? Nothing on this PC changes.</p>`, 'Delete', true))) return;
+    state.config.settings.powerSetups = state.config.settings.powerSetups.filter(x => x.id !== s.id);
+    p.setupId = '';
+    await saveConfig();
+    renderPowerTab();
+  }
+
   // ------------------------------------------------------------------ export and import of the whole library (transfer.js)
   const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
   const randId = prefix => prefix + randHex(5);
@@ -1739,7 +2155,8 @@
       // New things are picked. Where both have their own version, yours stays unless you say so; only the app's own
       // newer wording, or the same settings with something added, is picked too.
       items: new Set(cmp.rows.filter(pick).map(r => r.item.id)),
-      profiles: new Set(cmp.profiles.filter(r => r.state === 'new' || (r.state === 'differs' && r.profile.id.startsWith('prf-pc-'))).map(r => r.profile.id))
+      profiles: new Set(cmp.profiles.filter(r => r.state === 'new' || (r.state === 'differs' && r.profile.id.startsWith('prf-pc-'))).map(r => r.profile.id)),
+      setups: new Set(cmp.setups.filter(r => r.state === 'new').map(r => r.setup.id))
     };
     $('#trInfo').textContent = f.exportedAt && !isNaN(new Date(f.exportedAt)) ? 'Exported ' + new Date(f.exportedAt).toLocaleString() : '';
     renderTransfer();
@@ -1777,6 +2194,10 @@
       if (pr.length) {
         h += '<h3 class="fphead">Profiles</h3>' + pr.map(r => `<label class="inline trline"><input type="checkbox" data-trprof="${esc(r.profile.id)}" ${t.profiles.has(r.profile.id) ? 'checked' : ''}>${esc(r.profile.name)} (${plural(r.profile.items.length, 'item')})${r.state === 'differs' ? ' <span class="tag">replaces yours</span>' : ''}</label>`).join('');
       }
+      const su = t.cmp.setups.filter(r => r.state !== 'same');
+      if (su.length) {
+        h += '<h3 class="fphead">Power setups</h3>' + su.map(r => `<label class="inline trline"><input type="checkbox" data-trsetup="${esc(r.setup.id)}" ${t.setups.has(r.setup.id) ? 'checked' : ''}>${esc(r.setup.name)}${r.state === 'differs' ? ' <span class="tag">replaces yours</span>' : ''}</label>`).join('');
+      }
       if (t.cmp.root.differs && !t.starter) {
         h += `<h3 class="fphead">Folder root</h3><label class="inline trline"><input type="checkbox" id="trRoot" ${t.root ? 'checked' : ''}>Use the file's root: <code>${esc(t.cmp.root.file)}</code></label>` +
           (t.cmp.root.mine ? `<p class="hint">Yours is <code>${esc(t.cmp.root.mine)}</code>. The targets of redirected folders usually start at the root, so changing it changes where they point.</p>` : '');
@@ -1787,10 +2208,10 @@
       h += '<p>Your library becomes a copy of the file, with its profiles, folder root and groups.</p>' +
         (gone.length ? `<div class="banner warn"><div><b>${plural(gone.length, 'item')} in your library ${gone.length === 1 ? 'is' : 'are'} not in the file and will be removed from it:</b> ${gone.slice(0, 12).map(i => esc(i.name)).join(', ')}${gone.length > 12 ? ` and ${gone.length - 12} more` : ''}. Settings already applied on your PCs stay as they are.</div></div>` : '');
     }
-    const n = t.items.size, m = t.profiles.size;
-    const nothing = add ? !n && !m && !t.root : !t.file.config.items.length;
+    const n = t.items.size, m = t.profiles.size, q = t.setups.size;
+    const nothing = add ? !n && !m && !q && !t.root : !t.file.config.items.length;
     h += `<p class="hint">A copy of your library is saved first, so you can go back. If you share the library between PCs, the import is for all of them.</p>
-      <button id="trGo" class="strong" ${nothing ? 'disabled' : ''}>${add ? (nothing ? 'Nothing to import' : `${t.starter ? 'Add' : 'Import'} ${[n && plural(n, 'item'), m && plural(m, 'profile'), t.root && 'the folder root'].filter(Boolean).join(', ')}`) : 'Replace my library'}</button></div>`;
+      <button id="trGo" class="strong" ${nothing ? 'disabled' : ''}>${add ? (nothing ? 'Nothing to import' : `${t.starter ? 'Add' : 'Import'} ${[n && plural(n, 'item'), m && plural(m, 'profile'), q && plural(q, 'power setup'), t.root && 'the folder root'].filter(Boolean).join(', ')}`) : 'Replace my library'}</button></div>`;
     // Drawn again after every tick: keep what was opened and scrolled.
     const rowId = d => d.closest('tr').querySelector('input').dataset.tritem;
     const scroll = {}, open = new Set($$('#trPreview tr details[open]').map(rowId));
@@ -2152,6 +2573,25 @@
       else if (e.key === 'Enter' && e.target.dataset.fpath) e.target.blur();
     });
 
+    // power
+    $('#powerView').addEventListener('change', e => {
+      const x = e.target;
+      if (!state.pw) return;
+      if (x.dataset.pw) pwEdit(x);
+      else if (x.id === 'pwLock') { state.pw.form.lock = x.checked; renderPowerTab(); }
+      else if (x.id === 'pwSetup') { if (x.value) pwUseSetup(x.value); else { state.pw.setupId = ''; renderPowerTab(); } }
+    });
+    $('#powerView').addEventListener('click', e => {
+      const b = e.target.closest('button');
+      if (!b || !state.pw) return;
+      if (b.id === 'pwApply') pwApply();
+      else if (b.id === 'pwUndo') pwUndo();
+      else if (b.id === 'pwSave') pwSaveSetup();
+      else if (b.id === 'pwDelSetup') pwDeleteSetup();
+      else if (b.id === 'pwReset') { const p = state.pw; p.form = JSON.parse(JSON.stringify(p.base)); p.plan = p.read; p.setupId = ''; renderPowerTab(); }
+      else if (b.dataset.pwlog) { showTab('logs'); openLog(b.dataset.pwlog); }
+    });
+
     // PATH
     $('#btnPaAdd').addEventListener('click', addToPath);
     $('#btnPaBrowse').addEventListener('click', browsePath);
@@ -2175,6 +2615,7 @@
       if (x.name === 'trMode') t.mode = x.value;
       else if (x.dataset.tritem) flip(t.items, x.dataset.tritem);
       else if (x.dataset.trprof) flip(t.profiles, x.dataset.trprof);
+      else if (x.dataset.trsetup) flip(t.setups, x.dataset.trsetup);
       else if (x.dataset.trall) t.cmp.rows.filter(r => r.state === x.dataset.trall).forEach(r => flip(t.items, r.item.id));
       else if (x.id === 'trRoot') t.root = x.checked;
       renderTransfer();

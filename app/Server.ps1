@@ -165,7 +165,8 @@ function Format-WcOp($Op) {
             $what = if ($Op.label) { $Op.label } else { "$($Op.subgroup) $($Op.setting)" }
             return "power (active plan) $what $($parts -join ' ')"
         }
-        'hibernate' { return "turn hibernation $(if ($Op.on) { 'on' } else { 'off' })" }
+        'hibernate' { return "turn hibernation $(if ($Op.on) { 'on' } else { 'off' })$(if ($Op.on -and $Op.type -eq 'full') { ' (full-size file)' })" }
+        'plan' { return "make $($Op.scheme) the active power plan" }
         'folder' { return "redirect folder $($Op.folder) -> $($Op.path)" }
         'path' { return "$($Op.mode) $($Op.dir) ($(if ($Op.scope -eq 'machine') { 'System' } else { 'User' }) PATH)" }
         default { return "$($Op.action) $($Op.path)" }
@@ -297,6 +298,9 @@ function Invoke-WcApply($Items) {
     $requires = 'none'
     $foldersChanged = $false
     $pathChanged = $false
+    # needs: the id of an item earlier in this apply that must have worked first (hibernation before the settings
+    # that hibernate), so a PC is never left with neither sleep nor hibernate.
+    $failed = @{}
     Sync-WcFolderRoot
     foreach ($item in $Items) {
         $errors = New-Object System.Collections.Generic.List[string]
@@ -304,7 +308,10 @@ function Invoke-WcApply($Items) {
         $turnOff = ([string]$item.applyState -eq 'off')
         $ops = if ($turnOff) { $item.offOps } else { $item.ops }
         $label = if ($turnOff) { "$($item.name) (Off)" } else { $item.name }
-        if ($item.type -and $ItemTypes -notcontains $item.type) {
+        if ($item.needs -and $failed.ContainsKey([string]$item.needs)) {
+            $errors.Add("Not changed, because $($failed[[string]$item.needs]) did not work.")
+            Write-WcLog $logFile "  SKIP  [$label] because $($failed[[string]$item.needs]) did not work"
+        } elseif ($item.type -and $ItemTypes -notcontains $item.type) {
             $errors.Add("Item type '$($item.type)' is not supported yet.")
         } elseif ($turnOff -and -not (Test-WcHasOff $item)) {
             $errors.Add('This item has no Off (reverse) operations.')
@@ -360,6 +367,7 @@ function Invoke-WcApply($Items) {
             }
         }
         Save-WcUndo $undo
+        if ($errors.Count) { $failed[[string]$item.id] = "'$($item.name)'" }
         if ($errors.Count -eq 0) {
             $rq = if ($item.requires -and $ReqRank.ContainsKey([string]$item.requires)) { [string]$item.requires } else { 'none' }
             if ($ReqRank[$rq] -gt $ReqRank[$requires]) { $requires = $rq }
@@ -687,6 +695,7 @@ function Invoke-WcRequest($Ctx) {
                 $info.value = $found.Value
                 Send-WcJson $res 200 $info
             }
+            'GET /api/power/tab' { Send-WcJson $res 200 (Get-WcPowerTab ([string]$req.QueryString['scheme'])) }
             'POST /api/snapshot/take' {
                 $roots = @($body.roots); $excl = @($body.excludes)
                 $snap = New-WcSnapshot $roots $excl

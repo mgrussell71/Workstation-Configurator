@@ -1,6 +1,7 @@
 /* transfer.js - the export file (a whole library) and how it is read and merged into another one.
    No page code: works in the browser (window.Transfer) and in Node (module.exports) for tests.
    File: { format, formatVersion, exportedAt, appVersion, config: { schemaVersion, items, profiles, settings } }.
+   settings.powerSetups: the named setups of the Power tab (see cleanSetup).
    A plain config.json is read too, so a backup copy of a library can be imported as well. */
 (function (root) {
   'use strict';
@@ -9,6 +10,7 @@
   const SCHEMA_VERSION = 1;
   const KINDS = ['String', 'ExpandString', 'MultiString', 'DWord', 'QWord', 'Binary', 'None'];
   const REQUIRES = ['none', 'explorer', 'signout', 'reboot'];
+  const GUID = /^\{?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\}?$/i;
   const FOLDER_KEYS = ['Desktop', 'Documents', 'Downloads', 'Pictures', 'Music', 'Videos', 'Favorites', 'SavedGames', 'Links', 'Contacts', 'Searches'];
   const clone = v => JSON.parse(JSON.stringify(v));
   const isObj = v => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -19,7 +21,8 @@
   function opSig(o) {
     if (o.action === 'path') return ['path', o.scope, o.mode, low(o.dir)].join('|');
     if (o.action === 'folder') return ['folder', low(o.folder), low(o.path)].join('|');
-    if (o.action === 'hibernate') return 'hibernate|' + !!o.on;
+    if (o.action === 'hibernate') return 'hibernate|' + !!o.on + (o.type === 'full' ? '|full' : '');
+    if (o.action === 'plan') return 'plan|' + low(o.scheme);
     if (o.action === 'power') return ['power', low(o.subgroup), low(o.setting), o.ac, o.dc].join('|');
     return [o.action, low(o.path), low(o.name), o.kind || '', JSON.stringify(o.data == null ? '' : o.data)].join('|');
   }
@@ -65,7 +68,9 @@
         if (typeof o.subgroup !== 'string' || typeof o.setting !== 'string') return 'a power setting is not complete';
         return [o.ac, o.dc].some(v => v != null && v !== '' && !/^\d+$/.test(String(v))) ? 'a power value is not a number' : '';
       case 'hibernate':
-        return typeof o.on !== 'boolean' ? 'a hibernation setting is not complete' : '';
+        return typeof o.on !== 'boolean' || (o.type != null && o.type !== 'full') ? 'a hibernation setting is not complete' : '';
+      case 'plan':
+        return typeof o.scheme !== 'string' || !GUID.test(o.scheme) ? 'a power plan is not complete' : '';
       case 'folder':
         return !FOLDER_KEYS.includes(o.folder) || typeof o.path !== 'string' || !o.path ? 'a folder redirection is not complete' : '';
       case 'path':
@@ -73,6 +78,54 @@
       default: return `this version does not know "${text(o.action).slice(0, 40)}"`;
     }
   }
+  // ---------------------------------------------------------------- power setups (the Power tab)
+  // { id, name, values }. A value that is null or missing leaves that setting as it is on the PC the setup is used on.
+  // Times are in minutes (0 = never); buttons are Windows' own action numbers, or 'standby' for "as Standby mode".
+  const SETUP_PICKS = { standby: ['sleep', 'hibernate'], menu: ['standby', 'both'], altF4: ['standby', 'windows'], fastStartup: ['on', 'off'], unattended: ['shown', 'hidden'] };
+  const SETUP_PAIRS = { standbyAfter: 71582788, screen: 71582788, disk: 71582788, wakeTimers: 2, usb: 1 };
+  const SETUP_BUTTONS = ['powerButton', 'sleepButton', 'lid'];
+  const whole = (v, max) => (Number.isInteger(v) && v >= 0 && v <= max ? v : null);
+  function cleanSetupValues(v) {
+    const o = {};
+    if (!isObj(v)) return o;
+    for (const k of Object.keys(SETUP_PICKS)) if (SETUP_PICKS[k].includes(v[k])) o[k] = v[k];
+    for (const k of Object.keys(SETUP_PAIRS)) {
+      if (!isObj(v[k])) continue;
+      const p = { ac: whole(v[k].ac, SETUP_PAIRS[k]), dc: whole(v[k].dc, SETUP_PAIRS[k]) };
+      if (p.ac !== null || p.dc !== null) o[k] = p;
+    }
+    for (const k of SETUP_BUTTONS) if (v[k] === 'standby' || whole(v[k], 4) !== null) o[k] = v[k];
+    if (isObj(v.plan) && typeof v.plan.guid === 'string' && GUID.test(v.plan.guid)) o.plan = { guid: low(v.plan.guid).replace(/[{}]/g, ''), name: text(v.plan.name).slice(0, 100) };
+    if (typeof v.lock === 'boolean') o.lock = v.lock;
+    return o;
+  }
+  function cleanSetups(list, newId) {
+    const ids = new Set();
+    return (Array.isArray(list) ? list : []).filter(isObj).map(s => {
+      let id = typeof s.id === 'string' && s.id && s.id.length <= 100 ? s.id : newId('pws-');
+      if (ids.has(id)) id = newId('pws-');
+      ids.add(id);
+      return { id, name: text(s.name).trim().slice(0, 80) || 'Power setup', values: cleanSetupValues(s.values) };
+    });
+  }
+  const setupSig = s => JSON.stringify([s.name, Object.keys(s.values).sort().map(k => [k, s.values[k]])]);
+
+  // ---------------------------------------------------------------- items the Power tab took over
+  // They were library items before; the tab now sets the same things, so they leave the library and its profiles.
+  const MOVED_TO_POWER_TAB = ['itm-hib-enable', 'itm-hib-menu', 'itm-hib-nosleep', 'itm-hib-power', 'itm-hib-button', 'itm-hib-lid', 'itm-hib-idle',
+    'itm-hib-altf4', 'itm-hib-s3', 'itm-146ba0128a', 'itm-192d6e5747'];
+  const MOVED_PROFILES = ['prf-hibernate'];
+  function dropMoved(config) {
+    const gone = new Set(MOVED_TO_POWER_TAB);
+    config.items = config.items.filter(i => !gone.has(i.id));
+    config.profiles = config.profiles.filter(p => !MOVED_PROFILES.includes(p.id));
+    for (const p of config.profiles) {
+      if (Array.isArray(p.items)) p.items = p.items.filter(x => !gone.has(x));
+      if (Array.isArray(p.off)) p.off = p.off.filter(x => !gone.has(x));
+    }
+    return config;
+  }
+
   // The words for the two states of an item: both, short and different, or none.
   function cleanLabels(l) {
     const on = isObj(l) ? text(l.on).trim().slice(0, 24) : '', off = isObj(l) ? text(l.off).trim().slice(0, 24) : '';
@@ -89,7 +142,7 @@
     if (labels) it.labels = labels; else delete it.labels;
     if (!Array.isArray(it.offOps)) delete it.offOps;
     const has = a => it.ops.some(o => o.action === a);
-    it.type = has('path') ? 'path' : has('folder') ? 'folder' : has('power') || has('hibernate') ? 'power' : 'registry';
+    it.type = has('path') ? 'path' : has('folder') ? 'folder' : has('power') || has('hibernate') || has('plan') ? 'power' : 'registry';
     return it;
   }
   // Returns { config, exportedAt, skipped: [{ name, why }] } or throws with a message for the person importing.
@@ -122,6 +175,7 @@
     const s = isObj(c.settings) ? clone(c.settings) : {};
     for (const k of ['snapshotRoots', 'snapshotExcludes', 'categoryOrder']) if (s[k] !== undefined) { if (Array.isArray(s[k])) s[k] = s[k].filter(x => typeof x === 'string'); else delete s[k]; }
     if (s.folderRoot !== undefined && typeof s.folderRoot !== 'string') delete s.folderRoot;
+    if (s.powerSetups !== undefined) s.powerSetups = cleanSetups(s.powerSetups, newId);
     return { config: { schemaVersion: SCHEMA_VERSION, items, profiles, settings: s }, exportedAt: wrapped ? text(f.exportedAt) : '', skipped };
   }
 
@@ -148,7 +202,13 @@
       return { profile, mine: m, state: !m ? 'new' : profileSig(m) === profileSig(profile) ? 'same' : 'differs' };
     });
     const a = text(mine.settings.folderRoot), b = text(file.settings.folderRoot);
-    return { rows, profiles, root: { mine: a, file: b, differs: !!b && low(a) !== low(b) } };
+    // Power setups: the same one has the same id, or the same name.
+    const mySetups = Array.isArray(mine.settings.powerSetups) ? mine.settings.powerSetups : [];
+    const setups = (Array.isArray(file.settings.powerSetups) ? file.settings.powerSetups : []).map(s => {
+      const m = mySetups.find(x => x.id === s.id) || mySetups.find(x => low(x.name) === low(s.name)) || null;
+      return { setup: s, mine: m, state: !m ? 'new' : setupSig(m) === setupSig(s) ? 'same' : 'differs' };
+    });
+    return { rows, profiles, setups, root: { mine: a, file: b, differs: !!b && low(a) !== low(b) } };
   }
 
   // Does the other version keep everything mine does, at most with something added? (Then only wording or a fix is new.)
@@ -157,7 +217,7 @@
     return !!r.mine && all(r.mine.ops, r.item.ops) && all(r.mine.offOps, r.item.offOps);
   }
 
-  // pick: { items: Set of file item ids, profiles: Set of profile ids, root: bool } - what to take from the file.
+  // pick: { items: Set of file item ids, profiles: Set of profile ids, setups: Set of setup ids, root: bool } - what to take from the file.
   // Items keep the id they have here, because the undo data of each PC goes by it.
   function merge(mine, cmp, file, pick) {
     const out = clone(mine);
@@ -168,6 +228,13 @@
     }
     addProfiles(out, cmp.profiles.filter(r => r.state !== 'same' && pick.profiles.has(r.profile.id)));
     if (pick.root && cmp.root.file) out.settings.folderRoot = cmp.root.file;
+    const list = Array.isArray(out.settings.powerSetups) ? out.settings.powerSetups : [];
+    for (const r of cmp.setups || []) {
+      if (r.state === 'same' || !pick.setups || !pick.setups.has(r.setup.id)) continue;
+      const s = clone(r.setup);
+      if (r.mine) { s.id = r.mine.id; list[list.findIndex(x => x.id === s.id)] = s; } else list.push(s);
+    }
+    if (list.length || out.settings.powerSetups !== undefined) out.settings.powerSetups = list;
     const used = new Set(out.items.map(i => i.category).filter(Boolean));
     const order = Array.isArray(out.settings.categoryOrder) ? out.settings.categoryOrder : [];
     out.settings.categoryOrder = order.concat((file.settings.categoryOrder || []).filter(x => used.has(x) && !order.includes(x)));
@@ -193,7 +260,7 @@
     return out;
   }
 
-  const api = { FORMAT, FORMAT_VERSION, sig, cleanLabels, extendsMine, build, read, compare, merge, replace };
+  const api = { FORMAT, FORMAT_VERSION, MOVED_TO_POWER_TAB, sig, cleanLabels, cleanSetups, dropMoved, extendsMine, build, read, compare, merge, replace };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Transfer = api;
 })(typeof window !== 'undefined' ? window : globalThis);
