@@ -77,6 +77,11 @@ at the same moment, OneDrive will create a conflict copy; pick one and delete th
 
 ## Using it
 
+**Scan this PC** (top right): reads everything the app knows about from this PC, read-only: every Library item, the folders, PATH and the
+power settings. Every tab shows that one reading, and **Scanned 10:42** says how old it is. It runs when the app opens and after every Apply
+or Undo, never by itself otherwise, so a change made in Windows Settings shows after the next scan. If the Power tab has changes you have
+not applied, it asks whether to keep them.
+
 **Library**: every saved setting ("item"), in groups such as *Taskbar* and *File Explorer: view*.
 - Click an item to open its **details**: what it does, what each state means, the Windows default, the versions it
   works on, things to know, and whether it needs a restart or administrator rights. The exact registry values are
@@ -84,8 +89,7 @@ at the same moment, OneDrive will create a conflict copy; pick one and delete th
 - Items are named after the part of Windows they change, and most have **two states** in words that say what Windows does:
   *Fast Startup* is **On** or **Off**, *Task View button* **Shown** or **Hidden**, *Taskbar alignment* **Left** or **Center**. The switch on
   a row applies that state straight away. Each row also says what **Apply selected** would set.
-- **Check status**: compares each item with this PC, read-only. It also runs by itself when the app opens. The row shows the state this PC
-  has now, **Not set** (nothing is stored, so Windows uses its default) or **Custom** (something else). A tick means it is
+- **Status**: each row shows the state this PC had at the last scan, **Not set** (nothing is stored, so Windows uses its default) or **Custom** (something else). A tick means it is
   already as Apply would set it. Items without a reverse show Applied / Partly applied / Not applied.
 - **Apply selected**: sets each selected item as its row says. **Reverse selected** sets them to their other state, usually the Windows
   default. The values they replace are saved first.

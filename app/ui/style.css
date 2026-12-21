@@ -97,6 +97,12 @@ button.link:hover { text-decoration: underline; background: none; }
   padding: 9px 14px; border-bottom: 3px solid transparent; color: var(--muted);
 }
 .tabs button.active, .subtabs button.active { color: var(--change); border-bottom-color: var(--change); font-weight: 600; }
+/* Scan: an ordinary outline button at the end of the tab bar, with the time of the last scan. */
+.tabs { align-items: center; }
+.tabs button.scan { border: 1px solid var(--edge); border-radius: 6px; padding: 4px 12px; color: var(--text); background: var(--panel); margin-left: 8px; }
+.scanstamp { color: var(--muted); font-size: var(--small); white-space: nowrap; }
+.scanstamp.st.warn { color: var(--warn); }
+details.pwsays summary { cursor: pointer; color: var(--change); font-size: var(--small); margin-top: 4px; }
 .subtabs button { padding: 6px 12px; }
 
 main { flex: 1; min-height: 0; overflow: auto; padding: 0 20px 24px; }

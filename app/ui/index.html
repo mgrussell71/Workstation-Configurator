@@ -30,6 +30,9 @@
   <button data-tab="profiles">Profiles</button>
   <button data-tab="transfer">Export / Import</button>
   <button data-tab="logs">Logs</button>
+  <span class="spacer"></span>
+  <span id="scanStamp" class="scanstamp" aria-live="polite"></span>
+  <button id="btnScan" class="scan" title="Read every setting the app knows about from this PC: Library, Folders, PATH and Power">Scan this PC</button>
 </nav>
 
 <main>
@@ -41,7 +44,6 @@
       <select id="libCategory"></select>
       <input id="libSearch" type="search" placeholder="Search names, paths, notes">
       <span class="spacer"></span>
-      <button id="btnCheck">Check status</button>
       <button id="btnApply" class="primary" title="Set each checked item as its row says under Apply sets">Apply selected</button>
       <button id="btnTurnOff" title="Set each checked item to its other state, usually the Windows default. Undo selected instead puts back what this PC had.">Reverse selected</button>
       <button id="btnUndo" class="undo">Undo selected</button>
@@ -172,7 +174,7 @@
 
   <!-- POWER -->
   <section id="tab-power" class="tab">
-    <p class="hint">How this PC rests and saves power, in one place. The table starts with what Windows does now. Change what you want and click Apply: only what differs is changed, and Undo puts back what this PC had. Save a PC's settings as a setup to use them on your other PCs.</p>
+    <p class="hint">How this PC rests and saves power, in one place. The table starts with what Windows had at the last scan (Scan this PC, top right). Change what you want and click Apply: only what differs is changed, and Undo puts back what this PC had. Save a PC's settings as a setup to use them on your other PCs.</p>
     <div id="powerView"></div>
   </section>
 

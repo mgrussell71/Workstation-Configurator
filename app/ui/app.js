@@ -581,9 +581,10 @@
     if (name === 'logs') loadLogs();
     // The library may have changed since the file was opened.
     if (name === 'transfer' && state.transfer) { state.transfer.cmp = Transfer.compare(state.config, state.transfer.file.config); renderTransfer(); }
-    if (name === 'folders') { renderFolders(); loadFolders(true); }
-    if (name === 'path') { renderPath(); loadPath(true); }
-    if (name === 'power') { renderPowerTab(); loadPowerTab(); }
+    // Folders, PATH and Power show the last scan; opening them does not read the PC again.
+    if (name === 'folders') renderFolders();
+    if (name === 'path') renderPath();
+    if (name === 'power') renderPowerTab();
     if (name === 'add') renderAddProfileSelect();
   }
 
@@ -680,7 +681,6 @@
     $('#libSummary').textContent = `${vis.length} item${vis.length === 1 ? '' : 's'} shown, ${sel.length} selected` + (state.checking ? ' - checking this PC...' : '');
     $('#btnApply').disabled = !sel.length;
     $('#btnUndo').disabled = !undoable.length;
-    $('#btnCheck').textContent = sel.length ? `Check status (${sel.length})` : 'Check status';
     $('#btnApply').textContent = sel.length ? `Apply selected (${sel.length})` : 'Apply selected';
     const offable = sel.filter(hasOff);
     $('#btnTurnOff').disabled = !offable.length;
@@ -785,6 +785,77 @@
     }
   }
 
+  // ------------------------------------------------------------------ scan: one reading of this PC for every tab
+  // Runs when the app opens, when you click Scan this PC, and after every Apply or Undo; never by itself otherwise,
+  // so "Scanned 10:42" says exactly how old what every tab shows is.
+  const SCAN_OLD_MS = 15 * 60 * 1000;
+  async function scanPc(manual) {
+    if (state.scanning) return state.scanning;
+    let keep = null;
+    if (manual && state.pw) {
+      const ch = pwChanged(state.pw.base, state.pw.form);
+      if (ch.size) {
+        const a = await keepDialog(pwPlanOps().changed.size || ch.size);   // the rows the table marks
+        if (!a) return;
+        if (a === 'keep') { keep = {}; for (const k of ch) keep[k] = JSON.parse(JSON.stringify(state.pw.form[k])); }
+        else state.pw.setupId = '';
+      }
+    }
+    const run = (async () => {
+      state.checking = true;
+      renderScanStamp(); updateSummary();
+      const errs = [];
+      const part = (what, p) => p.catch(e => { errs.push(`${what}: ${e.message}`); });
+      await Promise.all([
+        state.config.items.length ? part('Library', checkStatus(state.config.items, true)) : null,
+        part('Folders', api('GET', '/api/folders').then(x => { state.folders = x; })),
+        part('PATH', api('GET', '/api/path').then(x => { state.path = x; })),
+        part('Power', loadPowerTab(keep))
+      ]);
+      state.checking = false;
+      state.scannedAt = new Date();
+      state.scanErrors = errs;
+      renderScanStamp(); updateSummary();
+      renderLibrary(); renderFolders(); renderPath(); renderPowerTab();
+      if (errs.length) toast('Part of the scan did not work:\n' + errs.join('\n'), 'error');
+      else if (manual) toast('Scanned this PC.');
+    })();
+    state.scanning = run;
+    try { await run; } finally { state.scanning = null; }
+  }
+
+  function renderScanStamp() {
+    const el = $('#scanStamp');
+    $('#btnScan').disabled = !!state.checking;
+    el.className = 'scanstamp';
+    if (state.checking) { el.textContent = 'Scanning this PC...'; return; }
+    if (!state.scannedAt) { el.textContent = ''; return; }
+    const at = state.scannedAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const old = Date.now() - state.scannedAt.getTime() > SCAN_OLD_MS;
+    const partly = state.scanErrors && state.scanErrors.length;
+    el.textContent = `Scanned ${at}` + (partly ? ', partly' : old ? ' \u00b7 may be out of date' : '');
+    if (partly || old) el.className = 'scanstamp st warn';
+    el.title = partly ? state.scanErrors.join('\n') : 'Every tab shows this PC as it was then. Changes made outside the app show after the next scan.';
+  }
+
+  // Unapplied changes on the Power tab when you scan: 'keep', 'discard', or null (do not scan).
+  function keepDialog(n) {
+    return new Promise(resolve => {
+      const d = $('#confirmDlg'), ok = $('#cfOk'), no = $('#cfCancel');
+      $('#cfTitle').textContent = 'Scan this PC';
+      $('#cfBody').innerHTML = `<p>${plural(n, 'row')} on the Power tab ${n === 1 ? 'has a change' : 'have changes'} you have not applied. Keep ${n === 1 ? 'it' : 'them'}?</p>
+        <p class="muted">Keep: the scan updates the other rows, and yours stay marked for Apply. Discard: every row shows what this PC has.</p>`;
+      no.hidden = false;
+      ok.textContent = 'Keep my changes'; ok.className = 'primary';
+      no.textContent = 'Discard them';
+      const done = v => { d.close(); ok.onclick = null; no.onclick = null; d.oncancel = null; no.textContent = 'Cancel'; resolve(v); };
+      ok.onclick = () => done('keep');
+      no.onclick = () => done('discard');
+      d.oncancel = () => done(null);
+      d.showModal();
+    });
+  }
+
   // which: 'wanted' (what the item is for, or what the shown profile says), or 'off' (the reverse).
   async function applySelected(which) {
     let items = selectedVisible();
@@ -836,16 +907,15 @@
     }
     await refreshUndo();
     showApplyBanner(r, failed, items.length);
+    scanPc(false);
     if ($('#tab-path').classList.contains('active')) {
       if (failed.length) toast(failed.map(f => f.errors.join('; ')).join('\n'), 'error');
       else toast(jobs[0].to === 'off' ? 'Removed from PATH. Windows that are already open keep the old PATH.' : 'Added to PATH. Open a new command prompt or terminal window to use it.');
-      loadPath(false);
     }
     if ($('#tab-folders').classList.contains('active')) {
       // The result banner lives on the Library tab, so say it here too.
       if (failed.length) toast(failed.map(f => `${f.item ? f.item.name : '?'}: ${f.errors.join('; ')}`).join('\n'), 'error');
       else toast(`Done. ${r.requires === 'signout' ? 'Sign out and back in so every app uses the new location.' : ''} Details are in the log.`);
-      loadFolders(false);
     }
   }
 
@@ -920,6 +990,7 @@
     const bad = r.results.filter(x => !x.ok);
     for (const x of r.results) if (x.status) state.status[x.id] = x.status;
     await refreshUndo();
+    scanPc(false);
     if (bad.length) toast('Some values could not be restored:\n' + bad.map(x => x.errors.join('; ')).join('\n'), 'error');
     else toast(`Restored ${r.results.length} item${r.results.length === 1 ? '' : 's'}.`);
   }
@@ -1585,13 +1656,6 @@
     };
   }
 
-  async function loadPath(recheck) {
-    try { state.path = await api('GET', '/api/path'); } catch (e) { toast(e.message, 'error'); return; }
-    const items = state.config.items.filter(isPathItem);
-    if (recheck && items.length) { try { await checkStatus(items, true); } catch (e) { toast(e.message, 'error'); } }
-    renderPath();
-  }
-
   function renderPath() {
     const box = $('#pathView');
     const p = state.path;
@@ -1679,7 +1743,7 @@
     const bad = r.results.filter(x => !x.ok);
     toast(bad.length ? bad[0].errors.join('; ') : 'Removed from PATH.', bad.length ? 'error' : '');
     await refreshUndo();
-    loadPath(false);
+    scanPc(false);
   }
 
   // ------------------------------------------------------------------ power
@@ -1762,13 +1826,13 @@
     };
   }
 
-  async function loadPowerTab() {
-    let r;
-    try { r = await api('GET', '/api/power/tab'); } catch (e) { toast(e.message, 'error'); return; }
+  // Part of the scan. keep: rows you changed and have not applied, put back on top of what was read.
+  async function loadPowerTab(keep) {
+    const r = await api('GET', '/api/power/tab');
     const base = pwModel(r);
-    const keep = state.pw && state.pw.setupId;
-    state.pw = { read: r, plan: r, base, form: JSON.parse(JSON.stringify(base)), setupId: keep || '' };
-    renderPowerTab();
+    const form = Object.assign(JSON.parse(JSON.stringify(base)), keep || {});
+    state.pw = { read: r, plan: r, base, form, setupId: (state.pw && state.pw.setupId) || '' };
+    await pwLoadPlan();
   }
 
   // Which rows differ from what this PC has now. Rows that follow Standby mode count as changed when it changes.
@@ -1892,6 +1956,14 @@
   }
   const pwWinChoices = (r, key) => ((r.settings[key] && r.settings[key].choices) || []).map(c => [c.index, c.name]);
 
+  // The first list in powercfg /a: the sleep states this PC has. English Windows only; elsewhere the line is left out.
+  function pwAvailable(text) {
+    const m = /available on this system:\s*\n((?:[ \t]+\S.*\n?)+)/.exec(String(text || '').replace(/\r/g, ''));
+    if (!m) return '';
+    const list = m[1].split('\n').map(s => s.trim()).filter(Boolean).map(s => s.replace(/^Standby \(S0 Low Power Idle\).*/, 'Modern Standby'));
+    return list.length ? ' Available: ' + list.join(', ') + '.' : '';
+  }
+
   function renderPowerTab() {
     const box = $('#powerView');
     const p = state.pw;
@@ -1910,7 +1982,7 @@
       const d = r.disk;
       if (d && d.free < Math.max(0, d.needed - d.file) + 1073741824) notes.push(['warn', `Only ${fmtBytes(d.free)} is free on ${d.drive}. The hibernation file needs about ${fmtBytes(d.needed)}.`]);
     }
-    if (r.caps.modernStandby) notes.push(['warn', 'This PC uses Modern Standby, a kind of sleep in which it stays connected. Blocking sleep and changing the buttons may not stop it completely. Windows says:', h.windowsSays]);
+    if (r.caps.modernStandby) notes.push(['warn', 'This PC uses Modern Standby, a kind of sleep in which it stays connected. Blocking sleep and changing the buttons may not stop it completely.' + pwAvailable(h.windowsSays), h.windowsSays]);
     const lk = pwLocked(r);
     if (lk.partly) notes.push(['warn', `Only ${lk.n} of ${lk.of} of these settings are locked by Windows policy. Apply locks all of them, or unlocks all of them if you untick Lock these settings.`]);
     else if (base.lock) notes.push(['ok', 'These settings are locked by Windows policy, by this app or by your organization. If your organization manages this PC, it may set them back.']);
@@ -1924,7 +1996,7 @@
     const btnChoices = key => (mode === 'mixed' ? [] : [['standby', `Standby mode (${modeWord})`]]).concat(pwWinChoices(r, key));
     const btnRow = (k, key, name, has, what) => row(k, name, has ? '' : `This PC reports no ${what}.`, both(missing(key) ? '<span class="muted">Not on this PC</span>' : pwChoiceSelect(k, f[k], btnChoices(key), false, name)));
     let h2 = '';
-    for (const [cls, text, pre] of notes) h2 += `<div class="banner ${cls}"><div>${esc(text)}${pre ? `<pre class="log pwsays">${esc(pre)}</pre>` : ''}</div></div>`;
+    for (const [cls, text, pre] of notes) h2 += `<div class="banner ${cls}"><div>${esc(text)}${pre ? `<details class="pwsays"><summary>What Windows says</summary><pre class="log pwsays">${esc(pre)}</pre></details>` : ''}</div></div>`;
     const setups = state.config.settings.powerSetups;
     h2 += `<div class="card"><div class="row">
       <label class="inline">Setup <select id="pwSetup"><option value="">Choose a setup to use on this PC</option>${setups.map(s => `<option value="${esc(s.id)}" ${s.id === p.setupId ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></label>
@@ -2002,7 +2074,7 @@
     if (!r) return;
     const failed = r.results.filter(x => !x.ok);
     await refreshUndo();
-    await loadPowerTab();
+    await scanPc(false);
     const next = { explorer: 'Restart Explorer to see the new power menu.', signout: 'Sign out and back in for the Alt+F4 window.', reboot: 'Restart the PC so every change counts.' }[r.requires] || '';
     const res = $('#pwResult');
     if (failed.length) {
@@ -2020,7 +2092,7 @@
     if (!r) return;
     const bad = r.results.filter(x => !x.ok);
     await refreshUndo();
-    await loadPowerTab();
+    await scanPc(false);
     toast(bad.length ? 'Some settings could not be put back:\n' + bad.map(x => x.errors.join('; ')).join('\n') : 'Put back. Restart the PC so every change counts.', bad.length ? 'error' : '');
   }
 
@@ -2312,10 +2384,7 @@
     $('#libProfile').addEventListener('change', e => { state.profileId = e.target.value; renderLibrary(); });
     $('#libCategory').addEventListener('change', e => { state.category = e.target.value; renderLibrary(); });
     $('#libSearch').addEventListener('input', e => { state.search = e.target.value; renderLibrary(); });
-    $('#btnCheck').addEventListener('click', () => {
-      const sel = selectedVisible();
-      busy('Checking this PC...', () => checkStatus(sel.length ? sel : visibleItems()));
-    });
+    $('#btnScan').addEventListener('click', () => scanPc(true));
     $('#btnApply').addEventListener('click', () => applySelected('wanted'));
     $('#btnTurnOff').addEventListener('click', () => applySelected('off'));
     $('#btnUndo').addEventListener('click', undoSelected);
@@ -2662,14 +2731,10 @@
     renderAddProfileSelect();
     renderLibrary();
     refreshUndo();
-    // Check every item against this PC on launch (read-only), without blocking the window.
-    if (state.config.items.length) {
-      state.checking = true;
-      updateSummary();
-      checkStatus(state.config.items, true)
-        .catch(e => toast('Could not check status: ' + e.message, 'error'))
-        .finally(() => { state.checking = false; updateSummary(); });
-    }
+    // Scan this PC on launch (read-only), without blocking the window. The time it shows is checked each minute.
+    scanPc(false);
+    setInterval(renderScanStamp, 60000);
+
     $('#btnUpdate').addEventListener('click', () => checkForUpdate(true));
     showUpdateState();
     checkForUpdate(false);
