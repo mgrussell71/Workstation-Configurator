@@ -4,6 +4,32 @@ A portable app for capturing the Windows 11 settings you customize and re-applyi
 It is a folder of PowerShell and HTML: nothing to install, nothing to compile. It runs on the
 Windows PowerShell 5.1 that ships with every Windows 11 install.
 
+## What it does
+
+- **Library**: about 55 ready-made Windows 11 settings (taskbar, File Explorer, Start, privacy, right-click menus...), each with
+  a plain description, its state on this PC, and one-click Apply, Reverse and Undo. Add your own from `.reg` files, a registry key,
+  or by watching what changes while you flip a switch in Windows Settings.
+- **Folders**: move Desktop, Documents, Downloads and the rest to OneDrive or another drive, with the files.
+- **Browser**: one default browser for web links and PDFs, no "make me your default" reminders, and your own start page.
+- **PATH**: make a program work from any command prompt.
+- **Power**: sleep or hibernate, lid and buttons, screen, Power mode, plugged in and on battery, in one table.
+- **Profiles**: save a PC as a snapshot and apply it to a new PC from one list. **Export / Import** moves your whole setup to
+  another copy, and a daily backup of your library is kept.
+- **Scan this PC** shows how the PC is set now; nothing changes until you click Apply, and what a PC had is saved first so
+  **Undo** can put it back. **Help** walks you through it all.
+
+## Get it
+
+1. On this page, click **Code**, then **Download ZIP**, and unzip it to a folder of your own (for example in OneDrive, so it
+   follows you to every PC).
+2. Double-click **`Start.cmd`** in that folder (see below). The app updates itself from this page after that.
+
+**Needs:** Windows 11, and administrator rights for settings that apply to the whole PC.
+Settings of your own account work without them (`Start.cmd -NoElevate`).
+
+**Use at your own risk.** The app changes Windows settings and the registry. It saves what it replaces so Undo can put it back,
+but as with any such tool, keep a backup or a restore point of a PC you care about. It comes with no warranty (see `LICENSE`).
+
 ## Start it
 
 Double-click **`Start.cmd`**.
@@ -162,7 +188,7 @@ Saved Games, Links, Contacts, Searches) to one place, such as a folder in OneDri
   PDFs. The app uses Microsoft's way for organizations (a default associations file in `%ProgramData%\Workstation Configurator`
   and the policy that points at it), so Windows sets it at the next sign-in and again at every sign-in, for every user of the PC.
 - **Asks to be the default**: turn off each browser's reminder to make it the default.
-- **Start page**: a web address or a file (such as your own `LaunchPad.html`), chosen on each PC. It becomes the home page (the home button)
+- **Start page**: a web address or a file (such as your own `start.html`), chosen on each PC. It becomes the home page (the home button)
   and the page a new window opens with. You can still change them in each browser. A new tab still opens the browser's own page: Edge
   and Chrome use a new tab page set this way only on PCs managed by an organization, and Firefox has none to set. Browsers show "Managed by your organization" once these are set, because they are policies.
 - Windows opens links from Widgets, Windows Search and Copilot in Edge whatever the default is (except in the European Economic Area).

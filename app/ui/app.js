@@ -2426,7 +2426,7 @@
     }
     const pageNote = 'The home page (the home button) and the page a new window opens with. You can still change them in each browser. ' +
       'A new tab still opens the browser\'s own page: no browser lets a home PC set that. Empty: each browser\'s own pages.';
-    h += row('page', 'Start page', pageNote, `<div class="row" style="margin:0"><input id="brPage" class="mono grow" spellcheck="false" placeholder="https://... or C:\\...\\LaunchPad.html" value="${esc(f.page || '')}"><button id="brBrowse">Browse...</button></div>`);
+    h += row('page', 'Start page', pageNote, `<div class="row" style="margin:0"><input id="brPage" class="mono grow" spellcheck="false" placeholder="https://... or C:\\...\\start.html" value="${esc(f.page || '')}"><button id="brBrowse">Browse...</button></div>`);
     h += '</tbody></table>';
     const undoable = BR.ids.filter(id => state.undoIds.has(id));
     h += `<div class="card"><div class="row"><button id="brApply" class="primary" ${nOps && state.info.isAdmin ? '' : 'disabled'}>${nOps ? `Apply to this PC (${plural(marks.size || nOps, 'change')})` : 'Nothing to change'}</button>

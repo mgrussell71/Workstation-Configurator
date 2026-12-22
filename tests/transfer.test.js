@@ -285,11 +285,11 @@ console.log('Profiles saved from a PC');
 const snap = (power, browser, page) => Object.assign(prof('s', 'Desk PC', ['a', 'f'], ['f']), { power, browser, page });
 const snapLib = (p) => lib([reg('a', 'One', 1), fold('f', 'Documents', '%ROOT%\\Docs')], [p]);
 t('a snapshot keeps its power, browser and start page through export and import', () => {
-  const p = snap({ lid: 2, screen: { ac: 10, dc: 5 }, powerMode: { ac: '00000000-0000-0000-0000-000000000000', dc: null } }, { browser: 'chrome', quiet: { edge: true, chrome: true } }, '%OneDrive%\\LaunchPad\\LaunchPad.html');
+  const p = snap({ lid: 2, screen: { ac: 10, dc: 5 }, powerMode: { ac: '00000000-0000-0000-0000-000000000000', dc: null } }, { browser: 'chrome', quiet: { edge: true, chrome: true } }, '%OneDrive%\\Start\\start.html');
   const got = roundTrip(snapLib(p)).config.profiles[0];
   assert.deepStrictEqual(got.power, { screen: { ac: 10, dc: 5 }, lid: 2, powerMode: { ac: '00000000-0000-0000-0000-000000000000', dc: null } });
   assert.deepStrictEqual(got.browser, { browser: 'chrome', quiet: { edge: true, chrome: true } });
-  assert.strictEqual(got.page, '%OneDrive%\\LaunchPad\\LaunchPad.html');
+  assert.strictEqual(got.page, '%OneDrive%\\Start\\start.html');
   assert.deepStrictEqual([got.items, got.off], [['a', 'f'], ['f']]);
 });
 t('odd snapshot parts are cleaned', () => {

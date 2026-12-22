@@ -1,7 +1,7 @@
 # Updater.ps1 - finds a newer build of Workstation Configurator on GitHub and installs it in place.
 # Windows PowerShell 5.1 compatible. Keep this file ASCII-only.
 #
-# Same model as LaunchPad and Lab Configurator: every commit on main that changes app\ is a release,
+# Every commit on main that changes app\ is a release,
 # and its commit message is shown to users as "What's new". app\version.json records the release this
 # copy came from. Only a release found in GitHub's list is ever installed.
 #

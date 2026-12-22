@@ -56,7 +56,7 @@ $tmp = Join-Path $env:TEMP "wc-start $PID.html"
 try {
     Check 'a file that is there is accepted, as a path or a file:/// address' ((Test-WcStartPage $tmp).ok -and (Test-WcStartPage ('file:///' + ($tmp -replace '\\', '/' -replace ' ', '%20'))).ok)
 } finally { Remove-Item -LiteralPath $tmp -Force }
-Check 'a name without a path is refused' (-not (Test-WcStartPage 'LaunchPad.html').ok)
+Check 'a name without a path is refused' (-not (Test-WcStartPage 'start.html').ok)
 
 Check 'nothing changed: policy and file as before' ((Get-WcRegData $script:WcDefaultsPolicyKey $script:WcDefaultsPolicyName) -eq $policyBefore -and (Test-Path -LiteralPath (Get-WcDefaultsFile)) -eq $fileBefore)
 
