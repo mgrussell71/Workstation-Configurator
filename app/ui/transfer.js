@@ -24,6 +24,7 @@
     if (o.action === 'hibernate') return 'hibernate|' + !!o.on + (o.type === 'full' ? '|full' : '');
     if (o.action === 'plan') return 'plan|' + low(o.scheme);
     if (o.action === 'powermode') return 'powermode|' + low(o.ac) + '|' + low(o.dc);
+    if (o.action === 'defaults') return 'defaults|' + (Array.isArray(o.assoc) ? o.assoc.map(a => low(a.id) + '=' + low(a.progId)).sort().join(',') : '');
     if (o.action === 'power') return ['power', low(o.subgroup), low(o.setting), o.ac, o.dc].join('|');
     return [o.action, low(o.path), low(o.name), o.kind || '', JSON.stringify(o.data == null ? '' : o.data)].join('|');
   }
@@ -70,6 +71,9 @@
         return [o.ac, o.dc].some(v => v != null && v !== '' && !/^\d+$/.test(String(v))) ? 'a power value is not a number' : '';
       case 'hibernate':
         return typeof o.on !== 'boolean' || (o.type != null && o.type !== 'full') ? 'a hibernation setting is not complete' : '';
+      case 'defaults':
+        return !Array.isArray(o.assoc) || !o.assoc.length || o.assoc.some(a => !isObj(a) || !DEFAULT_IDS.includes(low(a.id)) || typeof a.progId !== 'string' || !/^[\w.\-]{1,100}$/.test(a.progId) || typeof a.app !== 'string')
+          ? 'a default app is not complete' : '';
       case 'powermode':
         return [o.ac, o.dc].some(v => v != null && !(typeof v === 'string' && POWER_MODES.includes(low(v)))) || (o.ac == null && o.dc == null) ? 'a power mode is not complete' : '';
       case 'plan':
@@ -87,6 +91,8 @@
   const SETUP_PICKS = { standby: ['sleep', 'hibernate'], menu: ['standby', 'both'], altF4: ['standby', 'windows'], fastStartup: ['on', 'off'], unattended: ['shown', 'hidden'] };
   const SETUP_PAIRS = { standbyAfter: 71582788, screen: 71582788, disk: 71582788, wakeTimers: 2, usb: 1 };
   const SETUP_BUTTONS = ['powerButton', 'sleepButton', 'lid'];
+  // What a default browser opens (the defaults op, Browser tab).
+  const DEFAULT_IDS = ['http', 'https', '.htm', '.html', '.pdf'];
   // Power mode (Windows Settings > Power & battery): best power efficiency, balanced, better performance, best performance.
   const POWER_MODES = ['961cc777-2547-4f9d-8174-7d86181b8a7a', '00000000-0000-0000-0000-000000000000', '3af9b8d9-7c97-431d-ad78-34a8bfea439f', 'ded574b5-45a0-4f42-8737-46345c09c238'];
   const whole = (v, max) => (Number.isInteger(v) && v >= 0 && v <= max ? v : null);
@@ -113,13 +119,29 @@
     if (typeof v.lock === 'boolean') o.lock = v.lock;
     return o;
   }
-  function cleanSetups(list, newId) {
+  // Browser setups (the Browser tab): { browser: 'edge' | 'chrome' | 'firefox', quiet: { edge: true, ... } }.
+  // The start page is not in a setup: it is picked on each PC.
+  const BROWSERS = ['edge', 'chrome', 'firefox'];
+  function cleanBrowserValues(v) {
+    const o = {};
+    if (!isObj(v)) return o;
+    if (BROWSERS.includes(v.browser)) o.browser = v.browser;
+    if (isObj(v.quiet)) { const q = {}; for (const b of BROWSERS) if (typeof v.quiet[b] === 'boolean') q[b] = v.quiet[b]; if (Object.keys(q).length) o.quiet = q; }
+    return o;
+  }
+  // The kinds of setup the library keeps: settings.powerSetups and settings.browserSetups.
+  const SETUP_KINDS = {
+    power: { key: 'powerSetups', prefix: 'pws-', word: 'Power setup', clean: cleanSetupValues },
+    browser: { key: 'browserSetups', prefix: 'brs-', word: 'Browser setup', clean: cleanBrowserValues }
+  };
+  function cleanSetups(list, newId, kind) {
+    const k = SETUP_KINDS[kind || 'power'];
     const ids = new Set();
     return (Array.isArray(list) ? list : []).filter(isObj).map(s => {
-      let id = typeof s.id === 'string' && s.id && s.id.length <= 100 ? s.id : newId('pws-');
-      if (ids.has(id)) id = newId('pws-');
+      let id = typeof s.id === 'string' && s.id && s.id.length <= 100 ? s.id : newId(k.prefix);
+      if (ids.has(id)) id = newId(k.prefix);
       ids.add(id);
-      return { id, name: text(s.name).trim().slice(0, 80) || 'Power setup', values: cleanSetupValues(s.values) };
+      return { id, name: text(s.name).trim().slice(0, 80) || k.word, values: k.clean(s.values) };
     });
   }
   const setupSig = s => JSON.stringify([s.name, Object.keys(s.values).sort().map(k => [k, s.values[k]])]);
@@ -156,7 +178,7 @@
     if (labels) it.labels = labels; else delete it.labels;
     if (!Array.isArray(it.offOps)) delete it.offOps;
     const has = a => it.ops.some(o => o.action === a);
-    it.type = has('path') ? 'path' : has('folder') ? 'folder' : has('power') || has('hibernate') || has('plan') || has('powermode') ? 'power' : 'registry';
+    it.type = has('path') ? 'path' : has('folder') ? 'folder' : has('power') || has('hibernate') || has('plan') || has('powermode') ? 'power' : has('defaults') ? 'browser' : 'registry';
     return it;
   }
   // Returns { config, exportedAt, skipped: [{ name, why }] } or throws with a message for the person importing.
@@ -189,7 +211,7 @@
     const s = isObj(c.settings) ? clone(c.settings) : {};
     for (const k of ['snapshotRoots', 'snapshotExcludes', 'categoryOrder']) if (s[k] !== undefined) { if (Array.isArray(s[k])) s[k] = s[k].filter(x => typeof x === 'string'); else delete s[k]; }
     if (s.folderRoot !== undefined && typeof s.folderRoot !== 'string') delete s.folderRoot;
-    if (s.powerSetups !== undefined) s.powerSetups = cleanSetups(s.powerSetups, newId);
+    for (const kind of Object.keys(SETUP_KINDS)) { const key = SETUP_KINDS[kind].key; if (s[key] !== undefined) s[key] = cleanSetups(s[key], newId, kind); }
     return { config: { schemaVersion: SCHEMA_VERSION, items, profiles, settings: s }, exportedAt: wrapped ? text(f.exportedAt) : '', skipped };
   }
 
@@ -216,12 +238,15 @@
       return { profile, mine: m, state: !m ? 'new' : profileSig(m) === profileSig(profile) ? 'same' : 'differs' };
     });
     const a = text(mine.settings.folderRoot), b = text(file.settings.folderRoot);
-    // Power setups: the same one has the same id, or the same name.
-    const mySetups = Array.isArray(mine.settings.powerSetups) ? mine.settings.powerSetups : [];
-    const setups = (Array.isArray(file.settings.powerSetups) ? file.settings.powerSetups : []).map(s => {
-      const m = mySetups.find(x => x.id === s.id) || mySetups.find(x => low(x.name) === low(s.name)) || null;
-      return { setup: s, mine: m, state: !m ? 'new' : setupSig(m) === setupSig(s) ? 'same' : 'differs' };
-    });
+    // Setups (power and browser): the same one has the same kind and id, or the same kind and name.
+    const setups = [];
+    for (const kind of Object.keys(SETUP_KINDS)) {
+      const key = SETUP_KINDS[kind].key, list = x => (Array.isArray(x.settings[key]) ? x.settings[key] : []);
+      for (const s of list(file)) {
+        const m = list(mine).find(x => x.id === s.id) || list(mine).find(x => low(x.name) === low(s.name)) || null;
+        setups.push({ kind, word: SETUP_KINDS[kind].word, setup: s, mine: m, state: !m ? 'new' : setupSig(m) === setupSig(s) ? 'same' : 'differs' });
+      }
+    }
     return { rows, profiles, setups, root: { mine: a, file: b, differs: !!b && low(a) !== low(b) } };
   }
 
@@ -242,13 +267,16 @@
     }
     addProfiles(out, cmp.profiles.filter(r => r.state !== 'same' && pick.profiles.has(r.profile.id)));
     if (pick.root && cmp.root.file) out.settings.folderRoot = cmp.root.file;
-    const list = Array.isArray(out.settings.powerSetups) ? out.settings.powerSetups : [];
-    for (const r of cmp.setups || []) {
-      if (r.state === 'same' || !pick.setups || !pick.setups.has(r.setup.id)) continue;
-      const s = clone(r.setup);
-      if (r.mine) { s.id = r.mine.id; list[list.findIndex(x => x.id === s.id)] = s; } else list.push(s);
+    for (const kind of Object.keys(SETUP_KINDS)) {
+      const key = SETUP_KINDS[kind].key;
+      const list = Array.isArray(out.settings[key]) ? out.settings[key] : [];
+      for (const r of cmp.setups || []) {
+        if ((r.kind || 'power') !== kind || r.state === 'same' || !pick.setups || !pick.setups.has(r.setup.id)) continue;
+        const s = clone(r.setup);
+        if (r.mine) { s.id = r.mine.id; list[list.findIndex(x => x.id === s.id)] = s; } else list.push(s);
+      }
+      if (list.length || out.settings[key] !== undefined) out.settings[key] = list;
     }
-    if (list.length || out.settings.powerSetups !== undefined) out.settings.powerSetups = list;
     const used = new Set(out.items.map(i => i.category).filter(Boolean));
     const order = Array.isArray(out.settings.categoryOrder) ? out.settings.categoryOrder : [];
     out.settings.categoryOrder = order.concat((file.settings.categoryOrder || []).filter(x => used.has(x) && !order.includes(x)));

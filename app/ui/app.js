@@ -183,6 +183,7 @@
     // The Power tab took over the hibernate items, Fast Startup and the unattended sleep timeout.
     Transfer.dropMoved(out);
     out.settings.powerSetups = Transfer.cleanSetups(out.settings.powerSetups, randId);
+    out.settings.browserSetups = Transfer.cleanSetups(out.settings.browserSetups, randId, 'browser');
     // This group was split in two; keep its place.
     const was = out.settings.categoryOrder.indexOf('System and power');
     if (was >= 0) out.settings.categoryOrder.splice(was + 1, 0, ...['Power', 'System'].filter(x => !out.settings.categoryOrder.includes(x)));
@@ -585,6 +586,7 @@
     if (name === 'folders') renderFolders();
     if (name === 'path') renderPath();
     if (name === 'power') renderPowerTab();
+    if (name === 'browser') renderBrowserTab();
     if (name === 'add') renderAddProfileSelect();
   }
 
@@ -791,14 +793,17 @@
   const SCAN_OLD_MS = 15 * 60 * 1000;
   async function scanPc(manual) {
     if (state.scanning) return state.scanning;
-    let keep = null;
-    if (manual && state.pw) {
-      const ch = pwChanged(state.pw.base, state.pw.form);
-      if (ch.size) {
-        const a = await keepDialog(pwPlanOps().changed.size || ch.size);   // the rows the table marks
+    let keep = null, keepBr = null;
+    if (manual) {
+      const ch = state.pw ? pwChanged(state.pw.base, state.pw.form) : new Set();
+      const brCh = brEdited();
+      const n = (ch.size ? pwPlanOps().changed.size || ch.size : 0) + brCh.length;   // the rows the tables mark
+      if (n) {
+        const a = await keepDialog(n);
         if (!a) return;
-        if (a === 'keep') { keep = {}; for (const k of ch) keep[k] = JSON.parse(JSON.stringify(state.pw.form[k])); }
-        else state.pw.setupId = '';
+        const copy = (form, keys) => { const o = {}; for (const k of keys) o[k] = JSON.parse(JSON.stringify(form[k])); return o; };
+        if (a === 'keep') { if (ch.size) keep = copy(state.pw.form, ch); if (brCh.length) keepBr = copy(state.br.form, brCh); }
+        else { if (state.pw) state.pw.setupId = ''; if (state.br) state.br.setupId = ''; }
       }
     }
     const run = (async () => {
@@ -810,13 +815,14 @@
         state.config.items.length ? part('Library', checkStatus(state.config.items, true)) : null,
         part('Folders', api('GET', '/api/folders').then(x => { state.folders = x; })),
         part('PATH', api('GET', '/api/path').then(x => { state.path = x; })),
-        part('Power', loadPowerTab(keep))
+        part('Power', loadPowerTab(keep)),
+        part('Browser', loadBrowserTab(keepBr))
       ]);
       state.checking = false;
       state.scannedAt = new Date();
       state.scanErrors = errs;
       renderScanStamp(); updateSummary();
-      renderLibrary(); renderFolders(); renderPath(); renderPowerTab();
+      renderLibrary(); renderFolders(); renderPath(); renderPowerTab(); renderBrowserTab();
       if (errs.length) toast('Part of the scan did not work:\n' + errs.join('\n'), 'error');
       else if (manual) toast('Scanned this PC.');
     })();
@@ -843,7 +849,7 @@
     return new Promise(resolve => {
       const d = $('#confirmDlg'), ok = $('#cfOk'), no = $('#cfCancel');
       $('#cfTitle').textContent = 'Scan this PC';
-      $('#cfBody').innerHTML = `<p>${plural(n, 'row')} on the Power tab ${n === 1 ? 'has a change' : 'have changes'} you have not applied. Keep ${n === 1 ? 'it' : 'them'}?</p>
+      $('#cfBody').innerHTML = `<p>${plural(n, 'row')} on the Power or Browser tab ${n === 1 ? 'has a change' : 'have changes'} you have not applied. Keep ${n === 1 ? 'it' : 'them'}?</p>
         <p class="muted">Keep: the scan updates the other rows, and yours stay marked for Apply. Discard: every row shows what this PC has.</p>`;
       no.hidden = false;
       ok.textContent = 'Keep my changes'; ok.className = 'primary';
@@ -2191,6 +2197,245 @@
     renderPowerTab();
   }
 
+  // ------------------------------------------------------------------ browser
+  // One browser for web links and PDFs (Windows' default associations file and policy, applied at every sign-in), the
+  // browsers' own "make me your default" reminders, and the page they start with (Edge and Chrome: recommended policies,
+  // so it can still be changed in the browser; Firefox: its home page policy, not locked). Built-in items brw-*, never in
+  // the library, so Undo and the logs work as everywhere else. GET /api/browser/tab reads it (part of the scan).
+  const BR = {
+    ids: ['brw-default', 'brw-quiet', 'brw-pages'],
+    edge: 'HKLM\\SOFTWARE\\Policies\\Microsoft\\Edge',
+    chrome: 'HKLM\\SOFTWARE\\Policies\\Google\\Chrome',
+    firefox: 'HKLM\\SOFTWARE\\Policies\\Mozilla\\Firefox'
+  };
+  // What keeps each browser from asking to be the default: [path, name, value].
+  const BR_QUIET = {
+    edge: [[BR.edge, 'DefaultBrowserSettingEnabled', 0], [BR.edge, 'DefaultBrowserSettingsCampaignEnabled', 0]],
+    chrome: [[BR.chrome, 'DefaultBrowserSettingEnabled', 0]],
+    firefox: [[BR.firefox, 'DontCheckDefaultBrowser', 1]]
+  };
+  // The start page for one browser: [path, name, kind, value].
+  function brPageValues(kind, url) {
+    if (kind === 'firefox') { const k = BR.firefox + '\\Homepage'; return [[k, 'URL', 'String', url], [k, 'StartPage', 'String', 'homepage'], [k, 'Locked', 'DWord', 0]]; }
+    const k = BR[kind] + '\\Recommended';
+    return [[k, 'HomepageLocation', 'String', url], [k, 'HomepageIsNewTabPage', 'DWord', 0], [k, 'ShowHomeButton', 'DWord', 1], [k, 'RestoreOnStartup', 'DWord', 4],
+      [k + '\\RestoreOnStartupURLs', '1', 'String', url], [k, 'NewTabPageLocation', 'String', url]];
+  }
+  const brReg = (r, path, name) => { const v = r.reg[path + '|' + name]; return v === undefined ? null : v; };
+  // A file path becomes a file:/// address; a web address stays as it is.
+  const brUrl = page => {
+    const p = String(page || '').trim();
+    if (!p || /^[a-z][a-z0-9+.-]+:\/\//i.test(p)) return p;
+    return 'file:///' + encodeURI(p.replace(/\\/g, '/')).replace(/#/g, '%23');
+  };
+  const brPageText = url => {
+    if (!url || !/^file:\/\/\//i.test(url)) return url || '';
+    try { return decodeURI(url.slice(8)).replace(/%23/g, '#').replace(/\//g, '\\'); } catch (e) { return url; }
+  };
+  const brKindOf = (r, progId) => { const b = r.browsers.find(x => Object.values(x.progIds).some(p => p.toLowerCase() === String(progId || '').toLowerCase())); return b ? b.kind : ''; };
+
+  // The table's values from the scan. browser: the one this app keeps as the default ('' when the app keeps none).
+  function brModel(r) {
+    const pol = r.policy;
+    const web = pol.ours && pol.assoc.length ? (pol.assoc.find(a => a.id === 'http') || pol.assoc[0]) : null;
+    const quiet = {}, pages = {};
+    for (const b of r.browsers) {
+      quiet[b.kind] = BR_QUIET[b.kind].every(([p, n, v]) => brReg(r, p, n) === v);
+      pages[b.kind] = (b.kind === 'firefox' ? brReg(r, BR.firefox + '\\Homepage', 'URL') : brReg(r, BR[b.kind] + '\\Recommended', 'HomepageLocation')) || '';
+    }
+    return { browser: web ? brKindOf(r, web.progId) : '', quiet, page: brPageText(r.browsers.map(b => pages[b.kind]).find(Boolean) || '') };
+  }
+
+  // Part of the scan. keep: rows you changed and have not applied, put back on top of what was read.
+  async function loadBrowserTab(keep) {
+    const r = await api('GET', '/api/browser/tab');
+    const base = brModel(r), form = JSON.parse(JSON.stringify(base));
+    // Not kept by this app yet: start from what opens web links now, so Apply keeps that one.
+    if (!form.browser) form.browser = brKindOf(r, r.current.http && r.current.http.progId);
+    const init = JSON.parse(JSON.stringify(form));
+    Object.assign(form, keep || {});
+    state.br = { read: r, base, form, init, setupId: (state.br && state.br.setupId) || '' };
+    renderBrowserTab();
+  }
+  // Rows you changed since the scan (not what Apply would change, which can include keeping today's default).
+  const brEdited = () => (state.br ? Object.keys(state.br.form).filter(k => !same(state.br.form[k], state.br.init[k])) : []);
+
+  function brPlanOps() {
+    const { read: r, base, form: f } = state.br;
+    const marks = new Set(), items = [];
+    const b = r.browsers.find(x => x.kind === f.browser);
+    if (b && f.browser !== base.browser) {
+      const assoc = Object.keys(b.progIds).map(id => ({ id, progId: b.progIds[id], app: b.name }));
+      items.push({ id: 'brw-default', type: 'browser', name: 'Default browser', requires: 'signout', ops: [{ action: 'defaults', assoc }] });
+      marks.add('browser');
+    }
+    const q = [];
+    for (const x of r.browsers) {
+      if (!!f.quiet[x.kind] === !!base.quiet[x.kind]) continue;
+      marks.add('quiet.' + x.kind);
+      for (const [path, name, v] of BR_QUIET[x.kind]) {
+        if (f.quiet[x.kind]) { if (brReg(r, path, name) !== v) q.push({ action: 'set', path, name, kind: 'DWord', data: v }); }
+        else if (brReg(r, path, name) != null) q.push({ action: 'deleteValue', path, name });
+      }
+    }
+    if (q.length) items.push({ id: 'brw-quiet', type: 'registry', name: 'Default browser reminders', requires: 'none', ops: q });
+    const pg = [];
+    if (String(f.page || '').trim() !== base.page) {
+      const url = brUrl(f.page);
+      marks.add('page');
+      for (const x of r.browsers) {
+        for (const [path, name, kind, v] of brPageValues(x.kind, url)) {
+          const now = brReg(r, path, name);
+          if (url) { if (now !== v) pg.push({ action: 'set', path, name, kind, data: v }); }
+          else if (now != null) pg.push({ action: 'deleteValue', path, name });
+        }
+      }
+    }
+    if (pg.length) items.push({ id: 'brw-pages', type: 'registry', name: 'Browser start page', requires: 'none', ops: pg });
+    return { items, marks };
+  }
+
+  function renderBrowserTab() {
+    const box = $('#browserView');
+    const s = state.br;
+    if (!s) { box.innerHTML = '<div class="empty">Reading the browsers of this PC...</div>'; return; }
+    const r = s.read, f = s.form, base = s.base;
+    const { items, marks } = brPlanOps();
+    const nOps = items.reduce((n, i) => n + i.ops.length, 0);
+    const notes = [];
+    if (!state.info.isAdmin) notes.push(['bad', 'The app is not running as administrator, so it cannot change these. Restart it with Start.cmd and approve the prompt.']);
+    if (!r.browsers.length) notes.push(['warn', 'None of Microsoft Edge, Google Chrome or Firefox is installed on this PC.']);
+    if (r.policy.path && !r.policy.ours) notes.push(['warn', `Another file sets the default apps for this PC: ${r.policy.path}. Apply replaces it with this app's; Undo puts it back.`]);
+    const forced = ['edge', 'chrome'].filter(k => brReg(r, BR[k], 'HomepageLocation') != null || brReg(r, BR[k], 'NewTabPageLocation') != null);
+    if (forced.length || brReg(r, BR.firefox + '\\Homepage', 'Locked') === 1) notes.push(['warn', 'A locked start page is set by policy on this PC, by your organization or another tool. It wins over the page set here.']);
+    notes.push(['ok', 'Windows opens links from Widgets, Windows Search and Copilot in Edge, whatever the default browser is (except in the European Economic Area). No app can change that.']);
+    const mark = k => (marks.has(k) ? '<span class="pill other" title="Apply changes this on this PC">Changes</span>' : '');
+    const row = (k, name, note, cell) => `<tr class="item"><td class="name"><b>${esc(name)}</b>${note ? `<div class="notes">${esc(note)}</div>` : ''}</td><td>${cell}</td><td>${mark(k)}</td></tr>`;
+    let h = notes.map(([cls, text]) => `<div class="banner ${cls}"><div>${esc(text)}</div></div>`).join('');
+    const setups = state.config.settings.browserSetups;
+    h += `<div class="card"><div class="row">
+      <label class="inline">Setup <select id="brSetup"><option value="">Choose a setup to use on this PC</option>${setups.map(x => `<option value="${esc(x.id)}" ${x.id === s.setupId ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>
+      <button id="brSave" title="Keep the browser and the reminder choices under a name, to use them on your other PCs">Save as setup...</button>
+      ${s.setupId ? '<button id="brDelSetup" class="small ghost danger">Delete setup</button>' : ''}
+      <span class="spacer"></span><span class="muted small">A setup keeps the browser and the reminders. The start page is chosen on each PC.</span></div></div>`;
+    h += `<table class="items power"><colgroup><col class="c-pwname"><col><col class="c-pwmark"></colgroup>
+      <thead><tr><th>Setting</th><th>This PC</th><th></th></tr></thead><tbody>`;
+    const b = r.browsers.find(x => x.kind === f.browser);
+    const cur = id => (r.current[id] && r.current[id].name) || 'nothing set';
+    const defNote = `Opens web links, .htm and .html files, and PDFs. Now: web links open in ${cur('http')}, PDFs in ${cur('.pdf')}. ` +
+      (base.browser ? 'This app keeps it: Windows sets it again at every sign-in.' : 'Not kept yet: Apply makes Windows set it at the next sign-in, and again at every sign-in.') +
+      (b && !b.progIds['.pdf'] ? ` ${b.name} does not offer to open PDFs on this PC, so PDFs stay as they are.` : '');
+    const choices = (f.browser ? [] : [['', 'Choose a browser']]).concat(r.browsers.map(x => [x.kind, x.name]));
+    h += row('browser', 'Default browser', defNote, pwChoiceSelect('br.browser', f.browser, choices, !r.browsers.length, 'Default browser'));
+    for (const x of r.browsers) {
+      h += row('quiet.' + x.kind, `${x.name} asks to be the default`, x.kind === 'edge' ? 'Also Edge\'s offers to use its recommended settings.' : '',
+        pwChoiceSelect('br.quiet.' + x.kind, f.quiet[x.kind] ? 'quiet' : 'asks', [['quiet', 'Off'], ['asks', 'Allowed']], false, `${x.name} asks to be the default`));
+    }
+    const names = r.browsers.filter(x => x.kind !== 'firefox').map(x => x.name).join(' and ');
+    const pageNote = 'The home page and the page a new window opens with' + (names ? `, and the new tab page in ${names}` : '') + '. You can still change them in each browser.' +
+      (r.browsers.some(x => x.kind === 'firefox') ? ' Firefox keeps its own new tab page.' : '') + ' Empty: each browser\'s own pages.';
+    h += row('page', 'Start page', pageNote, `<div class="row" style="margin:0"><input id="brPage" class="mono grow" spellcheck="false" placeholder="https://... or C:\\...\\LaunchPad.html" value="${esc(f.page || '')}"><button id="brBrowse">Browse...</button></div>`);
+    h += '</tbody></table>';
+    const undoable = BR.ids.filter(id => state.undoIds.has(id));
+    h += `<div class="card"><div class="row"><button id="brApply" class="primary" ${nOps && state.info.isAdmin ? '' : 'disabled'}>${nOps ? `Apply to this PC (${plural(marks.size || nOps, 'change')})` : 'Nothing to change'}</button>
+      <button id="brReset" ${brEdited().length ? '' : 'disabled'}>Start again from this PC</button>
+      <button id="brUndo" class="undo" ${undoable.length ? '' : 'disabled'} title="Put back what this PC had before the Browser tab changed it">Undo</button>
+      <span class="spacer"></span><span id="brResult"></span></div></div>`;
+    box.innerHTML = h;
+  }
+
+  async function brApply() {
+    const { items, marks } = brPlanOps();
+    if (!items.length) return;
+    const s = state.br, f = s.form;
+    if (marks.has('page') && String(f.page || '').trim()) {
+      const c = await busy('Checking the start page...', () => api('POST', '/api/browser/check', { page: f.page }));
+      if (!c) return;
+      if (!c.ok) { toast(c.message, 'error'); return; }
+    }
+    const b = s.read.browsers.find(x => x.kind === f.browser);
+    const rows = [];
+    if (marks.has('browser') && b) rows.push(`<li>Default browser: <b>${esc(b.name)}</b> for web links${b.progIds['.pdf'] ? ' and PDFs' : ''}</li>`);
+    for (const x of s.read.browsers) if (marks.has('quiet.' + x.kind)) rows.push(`<li>${esc(x.name)} asks to be the default: <b>${f.quiet[x.kind] ? 'Off' : 'Allowed'}</b></li>`);
+    if (marks.has('page')) rows.push(`<li>Start page: <b>${esc(String(f.page || '').trim() || 'each browser\'s own')}</b></li>`);
+    const body = `<p>Change these on <b>${esc(state.info.machine)}</b>?</p><ul>${rows.join('')}</ul>` +
+      (marks.has('browser') ? '<p class="muted">Windows sets the default browser at your next sign-in, and again at every sign-in, for every user of this PC.</p>' : '') +
+      (marks.has('page') || items.some(i => i.id === 'brw-quiet') ? '<p class="muted">Restart the browsers to see it. They show "Managed by your organization" from now on, because these are policies.</p>' : '') +
+      '<p class="muted">What this PC has now is saved first, so Undo on this tab can put it back.</p>';
+    if (!(await confirmDialog('Apply browser settings', body, 'Apply'))) return;
+    const r = await busy('Applying browser settings...', () => api('POST', '/api/apply', { items }));
+    if (!r) return;
+    const failed = r.results.filter(x => !x.ok);
+    await refreshUndo();
+    await scanPc(false);
+    const res = $('#brResult');
+    if (failed.length) {
+      const names = Object.fromEntries(items.map(i => [i.id, i.name]));
+      toast(failed.map(x => `${names[x.id]}: ${x.errors.join('; ')}`).join('\n'), 'error');
+      if (res) res.innerHTML = `<span class="st bad">${esc(plural(failed.length, 'part'))} did not work.</span> <button class="link" data-brlog="${esc(r.log)}">view log</button>`;
+    } else if (res) res.innerHTML = `<span class="st ok">Applied.</span> ${marks.has('browser') ? 'Sign out and back in for the default browser.' : 'Restart the browsers.'} <button class="link" data-brlog="${esc(r.log)}">view log</button>`;
+  }
+
+  async function brUndo() {
+    const ids = BR.ids.filter(id => state.undoIds.has(id));
+    if (!ids.length) return;
+    if (!(await confirmDialog('Undo browser settings', `<p>Put back the browser settings <b>${esc(state.info.machine)}</b> had before the Browser tab changed them?</p>`, 'Undo'))) return;
+    const r = await busy('Restoring browser settings...', () => api('POST', '/api/undo', { ids, items: [] }));
+    if (!r) return;
+    const bad = r.results.filter(x => !x.ok);
+    await refreshUndo();
+    await scanPc(false);
+    toast(bad.length ? 'Some settings could not be put back:\n' + bad.map(x => x.errors.join('; ')).join('\n') : 'Put back. Sign out and back in, and restart the browsers.', bad.length ? 'error' : '');
+  }
+
+  async function brBrowse() {
+    const r = await busy('Choose the page in the Windows file picker...', () => api('POST', '/api/browser/browse'));
+    if (r && r.path) { state.br.form.page = r.path; renderBrowserTab(); }
+  }
+
+  // ---- browser setups: the browser and the reminders under a name, in the library
+  async function brSaveSetup() {
+    const s = state.br, cur = state.config.settings.browserSetups.find(x => x.id === s.setupId);
+    const body = `<p>Keep the default browser and the reminder choices as a setup, to use on your other PCs. The start page is not kept: it is chosen on each PC.</p>
+      <label>Name<input id="brSetupName" maxlength="80" value="${esc(cur ? cur.name : state.info.machine + ' browser')}"></label>
+      <p class="muted">A setup with the same name is replaced.</p>`;
+    const dlg = confirmDialog('Save as setup', body, 'Save');
+    $('#brSetupName').select();
+    if (!(await dlg)) return;
+    const name = $('#brSetupName').value.trim().slice(0, 80) || 'Browser setup';
+    const list = state.config.settings.browserSetups;
+    let x = list.find(y => y.name.toLowerCase() === name.toLowerCase());
+    if (!x) { x = { id: randId('brs-'), name, values: {} }; list.push(x); }
+    x.values = Transfer.cleanSetups([{ id: 'x', name: 'x', values: { browser: s.form.browser, quiet: s.form.quiet } }], randId, 'browser')[0].values;
+    s.setupId = x.id;
+    await saveConfig();
+    renderBrowserTab();
+    toast(`Saved the setup "${name}".`);
+  }
+
+  // Fill the table from a setup. A browser this PC does not have stays as it is.
+  function brUseSetup(id) {
+    const s = state.br;
+    s.setupId = id;
+    const x = state.config.settings.browserSetups.find(y => y.id === id);
+    if (!x) { renderBrowserTab(); return; }
+    const v = x.values, f = JSON.parse(JSON.stringify(s.init));
+    let note = '';
+    if (v.browser) { if (s.read.browsers.some(b => b.kind === v.browser)) f.browser = v.browser; else note = `This PC does not have ${v.browser === 'edge' ? 'Microsoft Edge' : v.browser === 'chrome' ? 'Google Chrome' : 'Firefox'}, so the default browser stays as it is.`; }
+    for (const b of s.read.browsers) if (v.quiet && typeof v.quiet[b.kind] === 'boolean') f.quiet[b.kind] = v.quiet[b.kind];
+    s.form = f;
+    renderBrowserTab();
+    toast(`The table now shows "${x.name}". Nothing has changed yet: check it and click Apply.` + (note ? '\n' + note : ''), note ? 'error' : '');
+  }
+
+  async function brDeleteSetup() {
+    const s = state.br, x = state.config.settings.browserSetups.find(y => y.id === s.setupId);
+    if (!x || !(await confirmDialog('Delete setup', `<p>Delete the setup <b>${esc(x.name)}</b> from your library? Nothing on this PC changes.</p>`, 'Delete', true))) return;
+    state.config.settings.browserSetups = state.config.settings.browserSetups.filter(y => y.id !== x.id);
+    s.setupId = '';
+    await saveConfig();
+    renderBrowserTab();
+  }
   // ------------------------------------------------------------------ export and import of the whole library (transfer.js)
   const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
   const randId = prefix => prefix + randHex(5);
@@ -2300,7 +2545,7 @@
       }
       const su = t.cmp.setups.filter(r => r.state !== 'same');
       if (su.length) {
-        h += '<h3 class="fphead">Power setups</h3>' + su.map(r => `<label class="inline trline"><input type="checkbox" data-trsetup="${esc(r.setup.id)}" ${t.setups.has(r.setup.id) ? 'checked' : ''}>${esc(r.setup.name)}${r.state === 'differs' ? ' <span class="tag">replaces yours</span>' : ''}</label>`).join('');
+        h += '<h3 class="fphead">Setups</h3>' + su.map(r => `<label class="inline trline"><input type="checkbox" data-trsetup="${esc(r.setup.id)}" ${t.setups.has(r.setup.id) ? 'checked' : ''}>${esc(r.word || 'Power setup')}: ${esc(r.setup.name)}${r.state === 'differs' ? ' <span class="tag">replaces yours</span>' : ''}</label>`).join('');
       }
       if (t.cmp.root.differs && !t.starter) {
         h += `<h3 class="fphead">Folder root</h3><label class="inline trline"><input type="checkbox" id="trRoot" ${t.root ? 'checked' : ''}>Use the file's root: <code>${esc(t.cmp.root.file)}</code></label>` +
@@ -2691,6 +2936,30 @@
       else if (b.id === 'pwDelSetup') pwDeleteSetup();
       else if (b.id === 'pwReset') { const p = state.pw; p.form = JSON.parse(JSON.stringify(p.base)); p.plan = p.read; p.setupId = ''; renderPowerTab(); }
       else if (b.dataset.pwlog) { showTab('logs'); openLog(b.dataset.pwlog); }
+    });
+
+    // browser (its select boxes come from pwChoiceSelect, so they carry data-pw="br.*")
+    $('#browserView').addEventListener('change', e => {
+      const x = e.target, s = state.br;
+      if (!s) return;
+      const k = x.dataset.pw || (x.id === 'brPage' ? 'br.page' : '');
+      if (k === 'br.browser') s.form.browser = x.value;
+      else if (k.startsWith('br.quiet.')) s.form.quiet = Object.assign({}, s.form.quiet, { [k.slice(9)]: x.value === 'quiet' });
+      else if (k === 'br.page') s.form.page = x.value.trim();
+      else if (x.id === 'brSetup') { if (x.value) brUseSetup(x.value); else { s.setupId = ''; renderBrowserTab(); } return; }
+      else return;
+      renderBrowserTab();
+    });
+    $('#browserView').addEventListener('click', e => {
+      const b = e.target.closest('button');
+      if (!b || !state.br) return;
+      if (b.id === 'brApply') brApply();
+      else if (b.id === 'brUndo') brUndo();
+      else if (b.id === 'brBrowse') brBrowse();
+      else if (b.id === 'brSave') brSaveSetup();
+      else if (b.id === 'brDelSetup') brDeleteSetup();
+      else if (b.id === 'brReset') { const s = state.br; s.form = JSON.parse(JSON.stringify(s.init)); s.setupId = ''; renderBrowserTab(); }
+      else if (b.dataset.brlog) { showTab('logs'); openLog(b.dataset.brlog); }
     });
 
     // PATH

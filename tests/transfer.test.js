@@ -201,6 +201,28 @@ t('power mode: the op and the setup value are read, and wrong ones go', () => {
   const v = T.cleanSetups([setup('a', 'L', { powerMode: { ac: PERF.toUpperCase(), dc: EFF } }), setup('b', 'D', { powerMode: { ac: G, dc: 'x' } })], newId).map(s => s.values);
   assert.deepStrictEqual(v, [{ powerMode: { ac: PERF, dc: EFF } }, {}]);
 });
+t('browser setups: kept, cleaned, and merged apart from power setups', () => {
+  const c = lib([], [], { browserSetups: [setup('brs-1', 'Chrome everywhere', { browser: 'chrome', quiet: { edge: true, chrome: true, firefox: false } })] });
+  assert.deepStrictEqual(roundTrip(c).config.settings.browserSetups, c.settings.browserSetups);
+  const r = T.cleanSetups([setup('a', '', { browser: 'opera', quiet: { edge: 'yes', chrome: false } }), {}], newId, 'browser');
+  assert.deepStrictEqual(r.map(s => [s.name, s.values]), [['Browser setup', { quiet: { chrome: false } }], ['Browser setup', {}]]);
+  assert.ok(r[1].id.startsWith('brs-'));
+  // The same name in power and browser setups are two setups.
+  const mine = lib([], [], { powerSetups: [setup('p', 'Laptop', { standby: 'sleep' })] });
+  const file = lib([], [], { powerSetups: [setup('p', 'Laptop', { standby: 'sleep' })], browserSetups: [setup('b', 'Laptop', { browser: 'edge' })] });
+  const cmp = T.compare(mine, file);
+  assert.deepStrictEqual(cmp.setups.map(x => [x.kind, x.state]), [['power', 'same'], ['browser', 'new']]);
+  const m = T.merge(mine, cmp, file, Object.assign({}, none, { setups: new Set(['b']) }));
+  assert.deepStrictEqual([m.settings.powerSetups.length, m.settings.browserSetups.map(s => s.values.browser)], [1, ['edge']]);
+});
+t('the default apps op is read, and refused when not complete', () => {
+  const it = o => lib([{ id: 'd', type: 'registry', name: 'D', category: 'Browser', requires: 'signout', ops: [o] }]);
+  const ok = { action: 'defaults', assoc: [{ id: 'http', progId: 'ChromeHTML', app: 'Google Chrome' }, { id: '.pdf', progId: 'FirefoxPDF-308046B0AF4A39CB', app: 'Firefox' }] };
+  const r = roundTrip(it(ok));
+  assert.deepStrictEqual([r.skipped.length, r.config.items[0].type], [0, 'browser']);
+  for (const o of [{ action: 'defaults' }, { action: 'defaults', assoc: [] }, { action: 'defaults', assoc: [{ id: '.exe', progId: 'x', app: 'x' }] }, { action: 'defaults', assoc: [{ id: 'http', progId: 'a b', app: 'x' }] }])
+    assert.strictEqual(roundTrip(it(o)).skipped.length, 1, JSON.stringify(o));
+});
 t('setups: the same name is the same setup; new ones are added only when picked', () => {
   const mine = lib([], [], { powerSetups: [setup('m', 'Laptop', { standby: 'sleep' })] });
   const file = lib([], [], { powerSetups: [setup('f', 'laptop', { standby: 'hibernate' }), setup('g', 'Desk', { standby: 'sleep' })] });

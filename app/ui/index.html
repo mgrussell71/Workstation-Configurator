@@ -27,6 +27,7 @@
   <button data-tab="folders">Folders</button>
   <button data-tab="path">PATH</button>
   <button data-tab="power">Power</button>
+  <button data-tab="browser">Browser</button>
   <button data-tab="profiles">Profiles</button>
   <button data-tab="transfer">Export / Import</button>
   <button data-tab="logs">Logs</button>
@@ -177,6 +178,10 @@
     <p class="hint">How this PC rests and saves power, in one place. The table starts with what Windows had at the last scan (Scan this PC, top right). Change what you want and click Apply: only what differs is changed, and Undo puts back what this PC had. Save a PC's settings as a setup to use them on your other PCs.</p>
     <div id="powerView"></div>
   </section>
+  <section id="tab-browser" class="tab">
+    <p class="hint">One browser for web links and PDFs on this PC, no more "make me your default" reminders, and the page your browsers start with. The table starts with what this PC had at the last scan. Apply changes only what differs, and Undo puts back what this PC had.</p>
+    <div id="browserView"></div>
+  </section>
 
   <!-- PROFILES -->
   <section id="tab-profiles" class="tab">
@@ -193,7 +198,7 @@
   <section id="tab-transfer" class="tab">
     <div class="card">
       <h3>Export</h3>
-      <p>Saves your whole library to one file: registry and power settings, PATH additions, folder redirections, profiles, power setups and the folder root.</p>
+      <p>Saves your whole library to one file: registry and power settings, PATH additions, folder redirections, profiles, power and browser setups and the folder root.</p>
       <label class="inline"><input type="checkbox" id="exPc" checked> Add a profile with how this PC is set now</label>
       <p class="hint">The file is readable text. It can hold your PC's name, folder names and paths, so look through it before you share it with others. It holds no undo data and no logs.</p>
       <button id="btnExportAll" class="strong">Export to a file</button>

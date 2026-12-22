@@ -39,5 +39,5 @@ localhost server) + `app\ui\` (plain HTML/JS, no build step). See README.md for 
   `strong` = the main step of a form.
 
 ## Testing
-Run the tests listed in README.md (registry, power, folder, path, parser, transfer, API, server life, palettes, updater) before
+Run the tests listed in README.md (registry, power, browser, folder, path, parser, transfer, API, server life, palettes, updater) before
 committing.

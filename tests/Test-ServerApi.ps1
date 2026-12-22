@@ -120,6 +120,9 @@ try {
     # The Power tab reads this PC (it changes nothing).
     $pt = Api GET '/api/power/tab'
     Check 'power tab reads plans and settings' (@($pt.plans).Count -ge 1 -and $pt.active -and $pt.settings.STANDBYIDLE.exists -and $null -ne $pt.caps -and $null -ne $pt.hibernation -and $pt.powerMode.ac) ($pt | ConvertTo-Json -Depth 3 -Compress)
+    $bt = Api GET '/api/browser/tab'
+    Check 'browser tab reads browsers, defaults and policies' ($null -ne $bt.current.http -and $null -ne $bt.policy -and $null -ne $bt.reg) ($bt | ConvertTo-Json -Depth 3 -Compress)
+    Check 'start page check: a web address is fine, a missing file is not' ((Api POST '/api/browser/check' @{ page = 'https://example.com' }).ok -and -not (Api POST '/api/browser/check' @{ page = 'C:\WcNoSuchFolder\x.html' }).ok)
     $pt2 = Api GET "/api/power/tab?scheme=$($pt.active)"
     Check 'power tab reads a chosen plan' ($pt2.scheme -eq $pt.active -and $pt2.settings.VIDEOIDLE.ac -eq $pt.settings.VIDEOIDLE.ac) ($pt2 | ConvertTo-Json -Depth 3 -Compress)
 

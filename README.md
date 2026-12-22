@@ -155,12 +155,22 @@ Saved Games, Links, Contacts, Searches) to one place, such as a folder in OneDri
   does not have are left alone. Setups travel in the export file.
 - **Undo** puts back what this tab changed on this PC.
 
+**Browser**: one browser for everything, no "make me your default" reminders, and your own start page (needs administrator rights).
+- **Default browser**: Microsoft Edge, Google Chrome or Firefox, whichever this PC has. It opens web links, `.htm` and `.html` files, and
+  PDFs. The app uses Microsoft's way for organizations (a default associations file in `%ProgramData%\Workstation Configurator`
+  and the policy that points at it), so Windows sets it at the next sign-in and again at every sign-in, for every user of the PC.
+- **Asks to be the default**: turn off each browser's reminder to make it the default.
+- **Start page**: a web address or a file (such as your own `LaunchPad.html`), chosen on each PC. It becomes the home page, the page a new
+  window opens with, and in Edge and Chrome the new tab page. You can still change them in each browser; Firefox keeps its own new tab
+  page. Browsers show "Managed by your organization" once these are set, because they are policies.
+- Windows opens links from Widgets, Windows Search and Copilot in Edge whatever the default is (except in the European Economic Area).
+- **Save as setup...** keeps the browser and the reminders for your other PCs. **Undo** puts back what this tab changed.
 **Profiles**: named subsets of the library (e.g. *Work laptop*, *Home desktop*, *VM*). For each toggle a profile
 can apply either state.
 
 **Export / Import**: move your whole configuration to another copy of this tool.
 - **Export to a file** saves the whole library (registry and power settings, PATH additions, folder redirections), the profiles, the
-  power setups and the folder root to one `.json` file. It can also add a profile, *As set on <PC>*, with how this PC is set now.
+  power and browser setups and the folder root to one `.json` file. It can also add a profile, *As set on <PC>*, with how this PC is set now.
 - **Import** shows what is in the file before anything changes. **Add to my library** brings in what is new; where the file and your library
   differ, yours stays unless you tick it. **Replace my library** makes it a copy of the file.
 - **Compare with the app's own settings** does the same with the settings that come with the app. After an update that adds settings or
@@ -194,6 +204,7 @@ can apply either state.
     { "action": "hibernate", "on": true },  // powercfg /hibernate on; "type": "full" also asks for a full-size file
     { "action": "plan", "scheme": "381b4222-..." },  // makes this power plan the active one
     { "action": "powermode", "ac": "ded574b5-...", "dc": null }  // Power mode plugged in / on battery; null = as is
+    { "action": "defaults", "assoc": [{ "id": "http", "progId": "ChromeHTML", "app": "Google Chrome" }] }  // default apps, applied at sign-in
   ],
   "offOps": [                        // optional: the reverse, same op format
     { "action": "set", "path": "HKCU\\Software\\...\\Advanced", "name": "HideFileExt", "kind": "DWord", "data": 1 }
@@ -250,6 +261,7 @@ The app does not try to bypass your organization's policies.
 ```powershell
 powershell -File tests\Test-RegistryEngine.ps1   # sandbox key only: HKCU\Software\WorkstationConfiguratorTest
 powershell -File tests\Test-PowerEngine.ps1      # reads power settings; nudges one value by 1 s, then restores it
+powershell -File tests\Test-BrowserEngine.ps1    # reads browsers and default apps; writes nothing
 powershell -File tests\Test-FolderEngine.ps1     # scratch key HKCU\Software\WcTest-Folders + temp folders; redirects nothing
 powershell -File tests\Test-PathEngine.ps1       # scratch key HKCU\Software\WcTest-Path + temp folders; the real PATH is not touched
 powershell -File tests\Test-ServerLife.ps1       # starts and stops its own servers (temp library): restart, closing pages, long jobs

@@ -35,6 +35,7 @@ $AppRoot = Split-Path $AppDir -Parent
 . (Join-Path $AppDir 'lib\Common.ps1')
 . (Join-Path $AppDir 'lib\RegistryEngine.ps1')
 . (Join-Path $AppDir 'lib\PowerEngine.ps1')
+. (Join-Path $AppDir 'lib\BrowserEngine.ps1')
 . (Join-Path $AppDir 'lib\FolderEngine.ps1')
 . (Join-Path $AppDir 'lib\PathEngine.ps1')
 . (Join-Path $AppDir 'lib\Updater.ps1')
@@ -79,7 +80,7 @@ $script:StopAt = $null         # when to stop, unless a page opens or speaks fir
 $script:ConfirmUntil = $null   # until then a page may be open that is not in Pages
 $ReqRank = @{ none = 0; explorer = 1; signout = 2; reboot = 3 }
 # Item types this server can check and apply. Ops are dispatched by their action, so one item may mix them.
-$ItemTypes = @('registry', 'power', 'folder', 'path')
+$ItemTypes = @('registry', 'power', 'folder', 'path', 'browser')
 
 # ---------------------------------------------------------------- helpers
 
@@ -167,6 +168,7 @@ function Format-WcOp($Op) {
         }
         'hibernate' { return "turn hibernation $(if ($Op.on) { 'on' } else { 'off' })$(if ($Op.on -and $Op.type -eq 'full') { ' (full-size file)' })" }
         'plan' { return "make $($Op.scheme) the active power plan" }
+        'defaults' { return "set the default apps for the PC: $((@($Op.assoc) | ForEach-Object { "$($_.id) = $($_.app)" }) -join ', ') (applies at sign-in)" }
         'powermode' { return "set Power mode: plugged in $(if ($Op.ac) { $script:WcPowerModes[[string]$Op.ac] } else { 'as is' }), on battery $(if ($Op.dc) { $script:WcPowerModes[[string]$Op.dc] } else { 'as is' })" }
         'folder' { return "redirect folder $($Op.folder) -> $($Op.path)" }
         'path' { return "$($Op.mode) $($Op.dir) ($(if ($Op.scope -eq 'machine') { 'System' } else { 'User' }) PATH)" }
@@ -696,6 +698,9 @@ function Invoke-WcRequest($Ctx) {
                 $info.value = $found.Value
                 Send-WcJson $res 200 $info
             }
+            'GET /api/browser/tab' { Send-WcJson $res 200 (Get-WcBrowserTab) }
+            'POST /api/browser/browse' { Send-WcJson $res 200 @{ path = (Select-WcWebPage) } }
+            'POST /api/browser/check' { Send-WcJson $res 200 (Test-WcStartPage ([string]$body.page)) }
             'GET /api/power/tab' { Send-WcJson $res 200 (Get-WcPowerTab ([string]$req.QueryString['scheme'])) }
             'POST /api/snapshot/take' {
                 $roots = @($body.roots); $excl = @($body.excludes)
