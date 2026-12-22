@@ -130,10 +130,8 @@
     undoIds: new Set(),
     selected: new Set(),
     expanded: new Set(),
-    profileId: '',
     search: '',
     category: '',
-    editProfileId: '',
     importFiles: [],
     importCands: [],
     importWarnings: [],
@@ -304,11 +302,8 @@
   const hasOff = it => Array.isArray(it.offOps) && it.offOps.length > 0;
   const allOps = it => it.ops.concat(it.offOps || []);
   const opsFor = (it, which) => (which === 'off' ? it.offOps || [] : it.ops);
-  // The state an item should be in: the reverse if the profile shown in the Library says so, otherwise what it is for.
-  function wantedState(it) {
-    const p = profileById(state.profileId);
-    return p && hasOff(it) && p.off.includes(it.id) ? 'off' : 'on';
-  }
+  // The state Apply selected puts an item in: what it is for.
+  const wantedState = () => 'on';
   // Does this PC already have the item in the wanted state?
   function isInWantedState(it) {
     const st = state.status[it.id];
@@ -578,31 +573,30 @@
     $$('.tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
     $$('.tab').forEach(s => s.classList.toggle('active', s.id === 'tab-' + name));
     if (name === 'library') renderLibrary();
-    if (name === 'profiles') renderProfiles();
+    if (name === 'profiles') {
+      renderProfiles();
+      loadBackups();
+      // The library may have changed since the file was opened.
+      if (state.transfer) { state.transfer.cmp = Transfer.compare(state.config, state.transfer.file.config); renderTransfer(); }
+    }
     if (name === 'logs') loadLogs();
-    // The library may have changed since the file was opened.
-    if (name === 'transfer' && state.transfer) { state.transfer.cmp = Transfer.compare(state.config, state.transfer.file.config); renderTransfer(); }
     // Folders, PATH and Power show the last scan; opening them does not read the PC again.
     if (name === 'folders') renderFolders();
     if (name === 'path') renderPath();
     if (name === 'power') renderPowerTab();
     if (name === 'browser') renderBrowserTab();
-    if (name === 'add') renderAddProfileSelect();
   }
 
+  // The small tabs inside one tab (Add settings, Profiles).
   function showSub(name) {
-    $$('.subtabs button').forEach(b => b.classList.toggle('active', b.dataset.sub === name));
-    $$('.subtab').forEach(s => s.classList.toggle('active', s.id === 'sub-' + name));
+    const tab = $('#sub-' + name).closest('.tab');
+    $$('.subtabs button', tab).forEach(b => b.classList.toggle('active', b.dataset.sub === name));
+    $$('.subtab', tab).forEach(s => s.classList.toggle('active', s.id === 'sub-' + name));
   }
 
   // ------------------------------------------------------------------ library
   function visibleItems() {
     let items = state.config.items;
-    if (state.profileId) {
-      const p = profileById(state.profileId);
-      const ids = new Set(p ? p.items : []);
-      items = items.filter(i => ids.has(i.id));
-    }
     if (state.category) items = items.filter(i => (i.category || 'Uncategorized') === state.category);
     const q = state.search.trim().toLowerCase();
     if (q) {
@@ -613,10 +607,6 @@
   const selectedVisible = () => visibleItems().filter(i => state.selected.has(i.id));
 
   function renderLibrary() {
-    const ps = $('#libProfile');
-    if (state.profileId && !profileById(state.profileId)) state.profileId = '';
-    ps.innerHTML = '<option value="">All items</option>' + state.config.profiles.map(p => `<option value="${esc(p.id)}">${esc(p.name)} (${p.items.length})</option>`).join('');
-    ps.value = state.profileId;
     const cats = categories();
     if (state.category && !cats.includes(state.category)) state.category = '';
     $('#libCategory').innerHTML = '<option value="">All categories</option>' + cats.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join('');
@@ -669,7 +659,7 @@
     return `<tr class="item" data-id="${esc(it.id)}">
       <td class="cb"><input type="checkbox" data-sel="${esc(it.id)}" ${state.selected.has(it.id) ? 'checked' : ''}></td>
       <td class="name"><button class="link" data-toggle="${esc(it.id)}">${open ? '&#9662;' : '&#9656;'} ${esc(it.name)}</button>${it.notes ? `<div class="notes">${esc(firstLine(it.notes))}</div>` : ''}</td>
-      <td class="meta">${off ? `<span title="What Apply selected does with this item${state.profileId ? ', as the chosen profile says' : ''}">Apply sets <b>${esc(stateWord(it, wantedState(it)))}</b></span>` : `${n} change${n === 1 ? '' : 's'}`} &middot; ${esc(hivesOf(allOps(it)))} ${riskTags(allOps(it))}</td>
+      <td class="meta">${off ? `<span title="What Apply selected does with this item">Apply sets <b>${esc(stateWord(it, wantedState(it)))}</b></span>` : `${n} change${n === 1 ? '' : 's'}`} &middot; ${esc(hivesOf(allOps(it)))} ${riskTags(allOps(it))}</td>
       <td class="meta">${it.requires && it.requires !== 'none' ? `<span class="tag">${esc(REQUIRES[it.requires] || it.requires)}</span>` : ''}</td>
       <td>${statusPill(it, st)} ${state.undoIds.has(it.id) ? '<span class="tag undo" title="The original values were saved on this PC, so Undo can restore them">undo saved</span>' : ''}</td>
       <td class="actions">${off ? toggleHtml(it, st) : ''}<button class="small" data-edit="${esc(it.id)}">Edit</button><button class="small ghost danger" data-del="${esc(it.id)}">Delete</button></td>
@@ -688,68 +678,6 @@
     $('#btnTurnOff').disabled = !offable.length;
     $('#btnTurnOff').textContent = offable.length ? `Reverse selected (${offable.length})` : 'Reverse selected';
     $('#btnUndo').textContent = undoable.length ? `Undo selected (${undoable.length})` : 'Undo selected';
-    $('#btnSaveProfile').disabled = !sel.length;
-    $('#btnSaveProfile').textContent = sel.length ? `Save as profile (${sel.length})` : 'Save as profile';
-    const p = profileById(state.profileId);
-    $('#btnExportProfile').hidden = !p;
-    if (p) $('#btnExportProfile').textContent = `Export "${p.name}"`;
-  }
-
-  // ------------------------------------------------------------------ profiles from the Library
-  async function saveSelectionAsProfile() {
-    const sel = selectedVisible();
-    if (!sel.length) return;
-    const profiles = state.config.profiles;
-    const body = `<p>Save the <b>${sel.length}</b> checked tweak${sel.length === 1 ? '' : 's'} as a profile.</p>
-      <div class="grid2">
-        <label>Save to<select id="spTarget"><option value="">New profile</option>${profiles.map(p => `<option value="${esc(p.id)}">${esc(p.name)} (${p.items.length})</option>`).join('')}</select></label>
-        <label id="spNameWrap">New profile name<input id="spName" value="${esc(state.profileId && profileById(state.profileId) ? profileById(state.profileId).name + ' (copy)' : 'New profile')}"></label>
-        <label id="spModeWrap" hidden>For the existing profile<select id="spMode"><option value="add">Add these to it</option><option value="replace">Replace its tweaks with these</option></select></label>
-      </div>
-      <ul class="muted">${sel.slice(0, 10).map(i => `<li>${esc(i.name)}</li>`).join('')}${sel.length > 10 ? `<li>...and ${sel.length - 10} more</li>` : ''}</ul>`;
-    const dlg = confirmDialog('Save as profile', body, 'Save');
-    $('#spTarget').addEventListener('change', e => {
-      $('#spNameWrap').hidden = !!e.target.value;
-      $('#spModeWrap').hidden = !e.target.value;
-    });
-    $('#spName').select();
-    if (!(await dlg)) return;
-    const target = $('#spTarget').value;
-    const ids = sel.map(i => i.id);
-    let p;
-    if (!target) {
-      const name = $('#spName').value.trim() || 'New profile';
-      p = { id: newProfileId(), name, description: '', items: ids, off: sel.filter(i => wantedState(i) === 'off').map(i => i.id) };
-      profiles.push(p);
-    } else {
-      p = profileById(target);
-      p.items = $('#spMode').value === 'replace' ? ids : p.items.concat(ids.filter(id => !p.items.includes(id)));
-      p.off = p.off.filter(id => p.items.includes(id));
-    }
-    await saveConfig();
-    state.profileId = p.id;
-    state.selected.clear();
-    renderLibrary();
-    renderAddProfileSelect();
-    toast(`Profile "${p.name}" now has ${p.items.length} tweak${p.items.length === 1 ? '' : 's'}.`);
-  }
-
-  function exportProfile(p) {
-    // Items the profile sets to their reverse are exported with those operations.
-    const items = p.items.map(itemById).filter(Boolean)
-      .map(i => { const w = hasOff(i) && p.off.includes(i.id) ? 'off' : 'on'; return Object.assign({}, i, { name: hasOff(i) ? `${i.name}: ${stateWord(i, w)}` : i.name, ops: opsFor(i, w) }); });
-    const regItems = items.filter(i => i.ops && i.ops.length);
-    if (!regItems.length) { toast('This profile has no tweaks to export.', 'error'); return; }
-    const powerCount = regItems.filter(i => i.ops.some(o => isPower(o) || isHib(o))).length;
-    let text;
-    try {
-      text = RegParse.toReg(regItems, `Profile: ${p.name} (${regItems.length} tweaks) - exported ${new Date().toLocaleString()} from Workstation Configurator`);
-    } catch (e) { toast('Could not export: ' + e.message, 'error'); return; }
-    const fileName = (p.name.replace(/[\\/:*?"<>|]/g, '').trim() || 'profile') + '.reg';
-    saveFile(fileName, RegParse.encodeUtf16(text));
-    const skipped = items.length - regItems.length;
-    toast(`Exported ${regItems.length} tweak${regItems.length === 1 ? '' : 's'} to ${fileName}` + (skipped ? ` (${skipped} empty skipped)` : '') + '. Import it with a double-click or "reg import".' +
-      (powerCount ? ` A .reg file cannot change power plans, so ${powerCount} power setting${powerCount === 1 ? ' is' : 's are'} written as powercfg commands in comments.` : ''), powerCount ? 'error' : '');
   }
 
   function saveFile(name, data) {
@@ -1204,7 +1132,6 @@
     it.type = itemTypeOf(ops.concat(offOps));
     if (editing.isNew) {
       state.config.items.push(orderItem(it));
-      addToChosenProfile([it.id]);
     } else {
       const idx = state.config.items.findIndex(i => i.id === it.id);
       if (idx >= 0) state.config.items[idx] = orderItem(it);
@@ -1225,19 +1152,6 @@
   }
 
   // ------------------------------------------------------------------ add: shared
-  function renderAddProfileSelect() {
-    const s = $('#addProfile');
-    const cur = s.value;
-    s.innerHTML = '<option value="">(none)</option>' + state.config.profiles.map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('');
-    s.value = profileById(cur) ? cur : '';
-  }
-
-  function addToChosenProfile(ids) {
-    const p = profileById($('#addProfile').value);
-    if (!p) return;
-    for (const id of ids) if (!p.items.includes(id)) p.items.push(id);
-  }
-
   async function addCandidates(cands) {
     const ids = [];
     for (const c of cands) {
@@ -1248,7 +1162,6 @@
       state.config.items.push(it);
       ids.push(it.id);
     }
-    addToChosenProfile(ids);
     await saveConfig();
     renderLibrary();
     toast(`Added ${ids.length} item${ids.length === 1 ? '' : 's'} to the library.`);
@@ -1489,47 +1402,213 @@
   }
 
   // ------------------------------------------------------------------ profiles
-  function renderProfiles() {
-    const ps = state.config.profiles;
-    if (state.editProfileId && !profileById(state.editProfileId)) state.editProfileId = '';
-    if (!state.editProfileId && ps.length) state.editProfileId = ps[0].id;
-    $('#profList').innerHTML = ps.length
-      ? ps.map(p => `<button class="navitem ${p.id === state.editProfileId ? 'active' : ''}" data-prof="${esc(p.id)}">${esc(p.name)}<small>${p.items.length} item${p.items.length === 1 ? '' : 's'}</small></button>`).join('')
-      : '<p class="muted">No profiles yet. A profile is a named subset of your library, such as Work laptop, Home desktop or VM.</p>';
-    const p = profileById(state.editProfileId);
-    if (!p) { $('#profDetail').innerHTML = ''; return; }
-    const groups = new Map();
-    for (const it of state.config.items) {
-      const c = it.category || 'Uncategorized';
-      if (!groups.has(c)) groups.set(c, []);
-      groups.get(c).push(it);
-    }
-    const inP = new Set(p.items);
-    let h = `<div class="card">
-      <div class="grid2"><label>Profile name<input id="pfName" value="${esc(p.name)}"></label>
-      <label>Description<input id="pfDesc" value="${esc(p.description || '')}"></label></div>
-      <div class="row"><span class="muted">${p.items.length} of ${state.config.items.length} library items included</span><span class="spacer"></span>
-      <button class="small" id="pfUse">Show in Library</button><button class="small" id="pfExport">Export .reg</button><button class="small" id="pfDup">Duplicate</button><button class="small ghost danger" id="pfDel">Delete profile</button></div></div>
-      <div class="card profitems">`;
-    for (const c of Array.from(groups.keys()).sort(compareCategories)) {
-      const g = groups.get(c).sort((a, b) => a.name.localeCompare(b.name));
-      const all = g.every(i => inP.has(i.id));
-      h += `<div class="cat"><h4><input type="checkbox" data-pcat="${esc(c)}" ${all ? 'checked' : ''}>${esc(c)}</h4>` +
-        g.map(i => `<div class="pitem"><label class="inline"><input type="checkbox" data-pitem="${esc(i.id)}" ${inP.has(i.id) ? 'checked' : ''}>${esc(i.name)}</label>` +
-          (hasOff(i) && inP.has(i.id) ? `<select class="small" data-pstate="${esc(i.id)}" title="Which state this profile applies">${stateOrder(i).map(w => `<option value="${w}" ${(w === 'off') === p.off.includes(i.id) ? 'selected' : ''}>${esc(stateWord(i, w))}</option>`).join('')}</select>` : '') + '</div>').join('') + '</div>';
-    }
-    if (!state.config.items.length) h += '<p class="muted">Add items to the library first.</p>';
-    h += '</div>';
-    $('#profDetail').innerHTML = h;
+  // A profile is a snapshot of what this app sets on a PC, made from the last scan: the state of each library item
+  // (items/off, which also covers Folders and PATH), the Power tab (power, like a power setup), the default browser and
+  // its reminders (browser), and the start page (page, with the OneDrive folder as %OneDrive%). Applying one shows
+  // every change it would make, by tab; each line can be left out, and one Apply does the rest.
+  const ONEDRIVE_VAR = '%OneDrive%';
+  function toOneDrive(page) {
+    const od = state.folders && state.folders.oneDrive;
+    const p = String(page || '');
+    return od && p.toLowerCase().startsWith(od.toLowerCase() + '\\') ? ONEDRIVE_VAR + p.slice(od.length) : p;
+  }
+  function fromOneDrive(page) {
+    const od = state.folders && state.folders.oneDrive;
+    const p = String(page || '');
+    return od && p.toLowerCase().startsWith(ONEDRIVE_VAR.toLowerCase()) ? od + p.slice(ONEDRIVE_VAR.length) : p;
+  }
+  const isWebAddress = p => /^[a-z][a-z0-9+.-]+:\/\//i.test(String(p || '').trim());
+
+  // What is in a profile, in words.
+  function profileParts(p) {
+    const items = p.items.map(itemById).filter(Boolean);
+    const n = t => items.filter(i => i.type === t).length;
+    const lib = items.length - n('folder') - n('path');
+    return [lib && plural(lib, 'Library setting'), n('folder') && plural(n('folder'), 'folder'), n('path') && plural(n('path'), 'PATH folder'),
+      p.power && 'Power', p.browser && 'Browser', p.page && 'start page'].filter(Boolean).join(' \u00b7 ') || 'Nothing';
   }
 
-  async function newProfile(copyFrom) {
-    const p = { id: newProfileId(), name: copyFrom ? copyFrom.name + ' (copy)' : 'New profile', description: copyFrom ? copyFrom.description || '' : '', items: copyFrom ? copyFrom.items.slice() : [], off: copyFrom ? copyFrom.off.slice() : [] };
-    state.config.profiles.push(p);
-    state.editProfileId = p.id;
+  function renderProfiles() {
+    const ps = state.config.profiles;
+    if (!ps.length) { $('#profList').innerHTML = '<div class="empty">No profiles yet. When this PC is set up the way you like, click <b>Save this PC as a profile</b>.</div>'; return; }
+    let h = `<table class="items power"><colgroup><col><col class="c-pfact"></colgroup><thead><tr><th>Profile</th><th></th></tr></thead><tbody>`;
+    for (const p of ps) {
+      h += `<tr class="item"><td class="name"><b>${esc(p.name)}</b>${p.description ? `<div class="notes">${esc(p.description)}</div>` : ''}<div class="notes">${esc(profileParts(p))}</div></td>
+        <td class="actions"><button class="primary small" data-pfapply="${esc(p.id)}">Apply to this PC...</button><button class="small" data-pfrename="${esc(p.id)}">Rename</button><button class="small ghost danger" data-pfdel="${esc(p.id)}">Delete</button></td></tr>`;
+    }
+    $('#profList').innerHTML = h + '</tbody></table>';
+  }
+
+  // The scan every tab shows; on a PC that has not been scanned yet, scan first.
+  async function lastScan() {
+    if (state.scanning) await state.scanning;
+    if (!state.scannedAt) await scanPc(false);
+    return !!state.scannedAt;
+  }
+
+  async function saveSnapshot() {
+    if (!(await lastScan())) return;
+    const at = state.scannedAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const two = x => String(x).padStart(2, '0'), d = new Date(), day = `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
+    const edited = (state.pw && pwChanged(state.pw.base, state.pw.form).size) || brEdited().length;
+    const body = `<p>Keep everything this app sets on <b>${esc(state.info.machine)}</b> as a profile: the settings in the Library, Folders, PATH, Power, and the default browser, its reminders and the start page.</p>
+      <label>Name<input id="snapName" maxlength="80" value="${esc(state.info.machine + ' ' + day)}"></label>
+      <p class="muted">It uses the scan from ${esc(at)}. If you changed something outside the app since then, cancel and click Scan this PC first.` +
+      (edited ? ' Rows you changed on the Power or Browser tab but have not applied are not in it: it keeps what this PC has.' : '') + ' A profile with the same name is replaced.</p>';
+    const dlg = confirmDialog('Save this PC as a profile', body, 'Save');
+    $('#snapName').select();
+    if (!(await dlg)) return;
+    const name = $('#snapName').value.trim().slice(0, 80) || state.info.machine;
+    const items = [], off = [];
+    for (const it of state.config.items) {
+      const s = state.status[it.id];
+      if (!s) continue;
+      const w = hasOff(it) ? s.state : s.status === 'applied' ? 'on' : '';
+      if (w === 'on' || (w === 'off' && hasOff(it))) { items.push(it.id); if (w === 'off') off.push(it.id); }
+    }
+    const list = state.config.profiles;
+    let p = list.find(x => x.name.toLowerCase() === name.toLowerCase());
+    if (!p) { p = { id: newProfileId() }; list.push(p); }
+    Object.assign(p, { name, description: `Saved on ${state.info.machine}, ${day}`, items, off });
+    delete p.power; delete p.browser; delete p.page;
+    if (state.pw) p.power = pwSetupFromForm(state.pw.base);
+    if (state.br) {
+      p.browser = { browser: state.br.init.browser, quiet: Object.assign({}, state.br.base.quiet) };
+      p.page = toOneDrive(state.br.base.page);
+    }
     await saveConfig();
     renderProfiles();
-    $('#pfName').select();
+    toast(`Saved the profile "${name}": ${profileParts(p)}.`);
+  }
+
+  async function renameProfile(p) {
+    const dlg = confirmDialog('Rename profile', `<label>Name<input id="pfNewName" maxlength="80" value="${esc(p.name)}"></label>`, 'Rename');
+    $('#pfNewName').select();
+    if (!(await dlg)) return;
+    const name = $('#pfNewName').value.trim().slice(0, 80);
+    if (!name) return;
+    if (state.config.profiles.some(x => x !== p && x.name.toLowerCase() === name.toLowerCase())) { toast(`There is already a profile called "${name}".`, 'error'); return; }
+    p.name = name;
+    await saveConfig();
+    renderProfiles();
+  }
+
+  async function deleteProfile(p) {
+    if (!(await confirmDialog('Delete profile', `<p>Delete the profile <b>${esc(p.name)}</b> from your library? Nothing on this PC changes.</p>`, 'Delete', true))) return;
+    state.config.profiles = state.config.profiles.filter(x => x.id !== p.id);
+    await saveConfig();
+    renderProfiles();
+  }
+
+  // Everything applying a profile would change on this PC: { jobs, pw, br, notes, pageWarn }.
+  async function profilePlan(p) {
+    const out = { jobs: [], pw: [], br: [], notes: [], pageWarn: '' };
+    for (const id of p.items) {
+      const it = itemById(id);
+      if (!it) continue;
+      const to = hasOff(it) && p.off.includes(id) ? 'off' : 'on';
+      const st = state.status[id];
+      const already = st && (hasOff(it) && st.state ? st.state === to : to === 'on' && st.status === 'applied');
+      if (!already) out.jobs.push({ item: it, to });
+    }
+    const gone = p.items.filter(id => !itemById(id)).length;
+    if (gone) out.notes.push(`${plural(gone, 'setting')} in the profile ${gone === 1 ? 'is' : 'are'} no longer in your library and ${gone === 1 ? 'is' : 'are'} left out.`);
+    if (p.power && state.pw) {
+      const { form, note } = pwFormFromValues(p.power);
+      if (note) out.notes.push(note);
+      let planRead = state.pw.read;
+      if (form.plan !== state.pw.read.active) planRead = await api('GET', '/api/power/tab?scheme=' + encodeURIComponent(form.plan));
+      out.pw = pwPlanOps(form, planRead).items;
+    }
+    if ((p.browser || typeof p.page === 'string') && state.br) {
+      const { form, note } = brFormFromValues(p.browser || {});
+      if (note) out.notes.push(note);
+      // Web links already open in that browser: nothing to change, even if this app does not keep it yet.
+      const r = state.br.read;
+      if (!state.br.base.browser && form.browser === brKindOf(r, r.current.http && r.current.http.progId)) form.browser = '';
+      if (typeof p.page === 'string') {
+        const page = fromOneDrive(p.page);
+        if (page.startsWith(ONEDRIVE_VAR)) out.pageWarn = `This PC has no OneDrive folder, so the start page ${p.page} cannot be found.`;
+        else if (page && !isWebAddress(page)) {
+          const c = await api('POST', '/api/browser/check', { page });
+          if (!c.ok) out.pageWarn = c.message;
+        }
+        form.page = page;
+      }
+      out.br = brPlanOps(form).items;
+    }
+    return out;
+  }
+
+  async function applyProfile(p) {
+    if (!(await lastScan())) return;
+    const plan = await busy('Comparing the profile with this PC...', () => profilePlan(p));
+    if (!plan) return;
+    const { jobs, pw, br, notes, pageWarn } = plan;
+    if (!jobs.length && !pw.length && !br.length) { toast(`${state.info.machine} already matches "${p.name}".` + (notes.length ? '\n' + notes.join('\n') : '')); return; }
+    const admin = state.info.isAdmin;
+    const folderJobs = jobs.filter(j => opsFor(j.item, j.to).some(isFolder));
+    let plans = [], policy = null;
+    if (folderJobs.length) {
+      const pr = await busy('Looking at the folders on this PC...', () => api('POST', '/api/folders/plan', { items: folderJobs.map(j => Object.assign({}, j.item, { applyState: j.to })) }));
+      if (!pr) return;
+      plans = pr.plans || []; policy = pr.policy;
+    }
+    const line = (key, html, on, off) => `<label class="inline trline"><input type="checkbox" data-pfline="${esc(key)}" ${on && !off ? 'checked' : ''} ${off ? 'disabled' : ''}>${html}</label>`;
+    const section = (title, lines) => (lines.length ? `<h3 class="fphead">${title}</h3>` + lines.join('') : '');
+    const brName = it => {
+      if (it.id === 'brw-default') { const a = it.ops[0].assoc[0]; return `Default browser: <b>${esc(a ? a.app : '')}</b>`; }
+      if (it.id === 'brw-pages') return 'Start page';
+      return 'Reminders to make a browser the default';
+    };
+    let body = `<p>Make <b>${esc(state.info.machine)}</b> match the profile <b>${esc(p.name)}</b>. Untick anything you want to leave as it is.</p>` +
+      section('Library, Folders and PATH', jobs.map(j => line('lib:' + j.item.id, esc(j.item.name) + (hasOff(j.item) ? `: <b>${esc(stateWord(j.item, j.to))}</b>` : ''), true))) +
+      section('Power', pw.map(it => line('pw:' + it.id, esc(it.name), true, !admin))) +
+      section('Browser', br.map(it => line('br:' + it.id, brName(it), !(it.id === 'brw-pages' && pageWarn), !admin) +
+        (it.id === 'brw-pages' && pageWarn ? `<div class="notes st warn">${esc(pageWarn)} It is left out unless you tick it.</div>` : '')));
+    if (!admin && (pw.length || br.length)) body += '<p class="muted">The app is not running as administrator, so it cannot change Power and Browser. Restart it with Start.cmd and approve the prompt.</p>';
+    if (notes.length) body += `<ul class="warnlist">${notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul>`;
+    if (plans.length) body += folderPlansHtml(plans, policy);
+    body += '<p class="muted">What this PC has now is saved first, so Undo on each tab can put it back.</p>';
+    if (!(await confirmDialog(`Apply "${p.name}"`, body, 'Apply'))) return;
+    const ticked = new Set($$('#cfBody [data-pfline]').filter(x => x.checked).map(x => x.dataset.pfline));
+    const fileAction = {};
+    $$('#cfBody [data-fileact]').forEach(s => { fileAction[s.dataset.fileact] = s.value; });
+    const items = jobs.filter(j => ticked.has('lib:' + j.item.id))
+      .map(j => Object.assign({}, j.item, { applyState: j.to }, fileAction[j.item.id] ? { fileAction: fileAction[j.item.id] } : {}));
+    // A power part that needs hibernation goes only with it.
+    const pwOn = pw.filter(it => ticked.has('pw:' + it.id));
+    items.push(...pwOn.filter(it => !it.needs || pwOn.some(x => x.id === it.needs)));
+    items.push(...br.filter(it => ticked.has('br:' + it.id)));
+    if (!items.length) return;
+    const r = await busy(`Applying "${p.name}"...`, () => api('POST', '/api/apply', { items }));
+    if (!r) return;
+    const failed = r.results.filter(x => !x.ok);
+    for (const x of r.results) if (x.status) state.status[x.id] = x.status;
+    await refreshUndo();
+    await scanPc(false);
+    const names = Object.fromEntries(items.map(i => [i.id, i.name]));
+    const next = { explorer: 'Restart Explorer (or sign out) for some changes to show.', signout: 'Sign out and back in for some changes to take effect.', reboot: 'Restart the PC so every change counts.' }[r.requires] || '';
+    $('#profResult').innerHTML = (failed.length ? `<div class="banner bad"><div><b>${failed.length} of ${items.length} parts had errors.</b><ul>${failed.map(x => `<li>${esc(names[x.id] || x.id)}: ${x.errors.map(esc).join('; ')}</li>`).join('')}</ul></div></div>` : '') +
+      (items.length > failed.length ? `<div class="banner ok"><div>Applied ${plural(items.length - failed.length, 'part')} of "${esc(p.name)}". ${esc(next)}</div><span class="spacer"></span><button class="link" data-pflog="${esc(r.log)}">view log</button><button class="link" data-pfclose>dismiss</button></div>` : '');
+  }
+
+  // ---- automatic backups: config\backups, one a day, made before the first change of the day (Server.ps1)
+  async function loadBackups() {
+    const box = $('#bkView');
+    let r;
+    try { r = await api('GET', '/api/config/backups'); } catch (e) { box.textContent = e.message; return; }
+    const files = r.files || [];
+    box.innerHTML = `<p>On each day you change your library, a copy of it as it was before the first change is kept in <code>${esc(r.dir)}</code>. The ${esc(String(r.keep))} newest stay.</p>` +
+      (files.length ? `<div class="row">${files.map(f => `<button class="small" data-bkopen="${esc(f.name)}" title="Open it to see what is in it and import what you want back">${esc(f.day)}</button>`).join('')}</div>` : '<p class="muted">None yet.</p>');
+  }
+  async function openBackup(name) {
+    try {
+      const text = await api('GET', '/api/config/backups/file?name=' + encodeURIComponent(name));
+      $('#trFile').value = '';
+      showTransfer(Transfer.read(typeof text === 'string' ? text : JSON.stringify(text), randId), '');
+      $('#trInfo').textContent = 'Automatic backup ' + name;
+    } catch (e) { toast(e.message, 'error'); }
   }
 
   // ------------------------------------------------------------------ folders
@@ -1855,8 +1934,9 @@
   }
 
   // Every change to make, as ops, grouped into the built-in items that Apply runs in order.
-  function pwPlanOps() {
-    const { read: r, plan: rp, base, form: f } = state.pw;
+  // form: the values to reach (the table's, unless a profile gives others); planRead: the reading of the plan they go to.
+  function pwPlanOps(form, planRead) {
+    const { read: r, base } = state.pw, rp = planRead || state.pw.plan, f = form || state.pw.form;
     const ch = pwChanged(base, f);
     const mode = f.standby;
     const g = { plan: [], mode: [], hibernate: [], standby: [], menu: [], altf4: [], other: [] };
@@ -2133,8 +2213,9 @@
   }
 
   // ---- setups: the table's values under a name, in the library
-  function pwSetupFromForm() {
-    const p = state.pw, f = p.form, plan = p.read.plans.find(x => x.guid === f.plan);
+  // f: the table's values (the form), or what this PC has (base) for a profile.
+  function pwSetupFromForm(f) {
+    const p = state.pw, plan = p.read.plans.find(x => x.guid === f.plan);
     const v = { screen: f.screen, disk: f.disk, powerButton: f.powerButton, sleepButton: f.sleepButton, lid: f.lid, menu: f.menu, altF4: f.altF4,
       fastStartup: f.fastStartup, wakeTimers: f.wakeTimers, usb: f.usb, unattended: f.unattended, lock: f.lock, powerMode: f.powerMode };
     if (f.standby !== 'mixed') { v.standby = f.standby; v.standbyAfter = f.standbyAfter; }
@@ -2155,7 +2236,7 @@
     const list = state.config.settings.powerSetups;
     let s = list.find(x => x.name.toLowerCase() === name.toLowerCase());
     if (!s) { s = { id: randId('pws-'), name, values: {} }; list.push(s); }
-    s.values = pwSetupFromForm();
+    s.values = pwSetupFromForm(p.form);
     p.setupId = s.id;
     await saveConfig();
     renderPowerTab();
@@ -2168,7 +2249,15 @@
     p.setupId = id;
     const s = state.config.settings.powerSetups.find(x => x.id === id);
     if (!s) { renderPowerTab(); return; }
-    const v = s.values, f = JSON.parse(JSON.stringify(p.base)), bat = p.read.caps.battery;
+    const { form, note } = pwFormFromValues(s.values);
+    p.form = form;
+    await pwLoadPlan();
+    toast(`The table now shows "${s.name}". Nothing has changed yet: check it and click Apply.` + (note ? '\n' + note : ''), note ? 'error' : '');
+  }
+
+  // A setup's (or a profile's) values on top of what this PC has: { form, note }. note: what could not be used here.
+  function pwFormFromValues(v) {
+    const p = state.pw, f = JSON.parse(JSON.stringify(p.base)), bat = p.read.caps.battery;
     for (const k of ['standby', 'powerButton', 'sleepButton', 'lid', 'menu', 'altF4', 'fastStartup', 'unattended', 'lock']) if (v[k] != null) f[k] = v[k];
     // A button set differently plugged in and on battery: a PC without a battery takes the plugged-in one.
     for (const k of ['powerButton', 'sleepButton', 'lid']) if (pwSplit(f[k]) && (!bat || f[k].ac === f[k].dc)) f[k] = f[k].ac;
@@ -2183,9 +2272,7 @@
       const m = p.read.plans.find(x => x.guid === v.plan.guid) || p.read.plans.find(x => x.name.toLowerCase() === String(v.plan.name).toLowerCase());
       if (m) f.plan = m.guid; else note = `This PC has no plan "${v.plan.name}", so the plan stays as it is.`;
     }
-    p.form = f;
-    await pwLoadPlan();
-    toast(`The table now shows "${s.name}". Nothing has changed yet: check it and click Apply.` + (note ? '\n' + note : ''), note ? 'error' : '');
+    return { form: f, note };
   }
 
   async function pwDeleteSetup() {
@@ -2261,8 +2348,9 @@
   // Rows you changed since the scan (not what Apply would change, which can include keeping today's default).
   const brEdited = () => (state.br ? Object.keys(state.br.form).filter(k => !same(state.br.form[k], state.br.init[k])) : []);
 
-  function brPlanOps() {
-    const { read: r, base, form: f } = state.br;
+  // form: the values to reach (the table's, unless a profile gives others).
+  function brPlanOps(form) {
+    const { read: r, base } = state.br, f = form || state.br.form;
     const marks = new Set(), items = [];
     const b = r.browsers.find(x => x.kind === f.browser);
     if (b && f.browser !== base.browser) {
@@ -2422,13 +2510,19 @@
     s.setupId = id;
     const x = state.config.settings.browserSetups.find(y => y.id === id);
     if (!x) { renderBrowserTab(); return; }
-    const v = x.values, f = JSON.parse(JSON.stringify(s.init));
+    const { form, note } = brFormFromValues(x.values);
+    s.form = form;
+    renderBrowserTab();
+    toast(`The table now shows "${x.name}". Nothing has changed yet: check it and click Apply.` + (note ? '\n' + note : ''), note ? 'error' : '');
+  }
+
+  // A setup's (or a profile's) browser and reminders on top of what this PC has: { form, note }.
+  function brFormFromValues(v) {
+    const s = state.br, f = JSON.parse(JSON.stringify(s.init));
     let note = '';
     if (v.browser) { if (s.read.browsers.some(b => b.kind === v.browser)) f.browser = v.browser; else note = `This PC does not have ${v.browser === 'edge' ? 'Microsoft Edge' : v.browser === 'chrome' ? 'Google Chrome' : 'Firefox'}, so the default browser stays as it is.`; }
     for (const b of s.read.browsers) if (v.quiet && typeof v.quiet[b.kind] === 'boolean') f.quiet[b.kind] = v.quiet[b.kind];
-    s.form = f;
-    renderBrowserTab();
-    toast(`The table now shows "${x.name}". Nothing has changed yet: check it and click Apply.` + (note ? '\n' + note : ''), note ? 'error' : '');
+    return { form: f, note };
   }
 
   async function brDeleteSetup() {
@@ -2446,13 +2540,6 @@
     const now = new Date(), two = n => String(n).padStart(2, '0');
     const day = `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`;
     const opt = { appVersion: versionLabel(), day };
-    if ($('#exPc').checked && state.config.items.length) {
-      const ok = await busy('Checking this PC...', async () => { await checkStatus(state.config.items, true); return true; });
-      if (!ok) return;
-      const states = {};
-      for (const it of state.config.items) { const s = state.status[it.id]; if (s) states[it.id] = s.state || (s.status === 'applied' ? 'on' : ''); }
-      opt.pc = { id: state.info.machineId, name: state.info.machine, states };
-    }
     const name = `Workstation Configurator ${day}.json`;
     const out = Transfer.build(state.config, opt);
     saveFile(name, JSON.stringify(out, null, 2));
@@ -2481,7 +2568,8 @@
       const s = await readStarter();
       $('#trFile').value = '';
       $('#trInfo').textContent = '';
-      showTab('transfer');
+      showTab('profiles');
+      showSub('transfer');
       showTransfer(s.file, s.seen);
     } catch (e) { toast(e.message, 'error'); }
   }
@@ -2591,16 +2679,15 @@
     state.transfer = null;
     state.selected.clear();
     state.status = {};
-    if (!profileById(state.profileId)) state.profileId = '';
     state.category = '';
     if (t.starter && $('#starterBanner')) $('#starterBanner').remove();
     $('#trFile').value = '';
     $('#trInfo').textContent = '';
-    const pc = t.cmp.profiles.map(r => r.profile).find(p => p.id.startsWith('prf-pc-') && profileById(p.id) && (t.mode === 'replace' || t.profiles.has(p.id)));
     $('#trPreview').innerHTML = `<div class="banner ok"><div><b>Imported.</b> Your library has ${plural(next.items.length, 'item')} and ${plural(next.profiles.length, 'profile')}. Nothing on this PC has changed yet.
       ${copy.file ? `<div class="notes">Your previous library: <code>${esc(copy.file)}</code>. Import that file to go back.</div>` : ''}</div><span class="spacer"></span>
-      <button class="small strong" data-trshow="${pc ? esc(pc.id) : ''}">${pc ? `Show "${esc(pc.name)}"` : 'Show in Library'}</button></div>`;
+      ${next.profiles.length ? '<button class="small" data-trprofiles>Show the profiles</button>' : ''}</div>`;
     renderLibrary();
+    renderProfiles();
     checkStatus(next.items, true).catch(e => toast('Could not check status: ' + e.message, 'error'));
   }
 
@@ -2661,15 +2748,12 @@
     });
 
     // library toolbar
-    $('#libProfile').addEventListener('change', e => { state.profileId = e.target.value; renderLibrary(); });
     $('#libCategory').addEventListener('change', e => { state.category = e.target.value; renderLibrary(); });
     $('#libSearch').addEventListener('input', e => { state.search = e.target.value; renderLibrary(); });
     $('#btnScan').addEventListener('click', () => scanPc(true));
     $('#btnApply').addEventListener('click', () => applySelected('wanted'));
     $('#btnTurnOff').addEventListener('click', () => applySelected('off'));
     $('#btnUndo').addEventListener('click', undoSelected);
-    $('#btnSaveProfile').addEventListener('click', saveSelectionAsProfile);
-    $('#btnExportProfile').addEventListener('click', () => { const p = profileById(state.profileId); if (p) exportProfile(p); });
     $('#btnRestartExplorer').addEventListener('click', restartExplorer);
     $('#selAll').addEventListener('click', () => { visibleItems().forEach(i => state.selected.add(i.id)); renderLibrary(); });
     $('#selNone').addEventListener('click', () => { state.selected.clear(); renderLibrary(); });
@@ -2848,50 +2932,22 @@
     }, true));
 
     // profiles
-    $('#btnNewProfile').addEventListener('click', () => newProfile());
+    $('#btnSnapProfile').addEventListener('click', saveSnapshot);
     $('#profList').addEventListener('click', e => {
-      const b = e.target.closest('[data-prof]');
-      if (b) { state.editProfileId = b.dataset.prof; renderProfiles(); }
-    });
-    $('#profDetail').addEventListener('input', e => {
-      const p = profileById(state.editProfileId);
+      const b = e.target.closest('button');
+      const p = b && profileById(b.dataset.pfapply || b.dataset.pfrename || b.dataset.pfdel);
       if (!p) return;
-      if (e.target.id === 'pfName') { p.name = e.target.value; saveSoon(); $(`#profList [data-prof="${p.id}"]`).firstChild.textContent = p.name; }
-      if (e.target.id === 'pfDesc') { p.description = e.target.value; saveSoon(); }
+      if (b.dataset.pfapply) applyProfile(p);
+      else if (b.dataset.pfrename) renameProfile(p);
+      else deleteProfile(p);
     });
-    $('#profDetail').addEventListener('change', e => {
-      const p = profileById(state.editProfileId);
-      const t = e.target;
-      if (!p) return;
-      if (t.dataset.pitem) {
-        if (t.checked) { if (!p.items.includes(t.dataset.pitem)) p.items.push(t.dataset.pitem); }
-        else { p.items = p.items.filter(x => x !== t.dataset.pitem); p.off = p.off.filter(x => x !== t.dataset.pitem); }
-      } else if (t.dataset.pstate) {
-        p.off = p.off.filter(x => x !== t.dataset.pstate);
-        if (t.value === 'off') p.off.push(t.dataset.pstate);
-      } else if (t.dataset.pcat !== undefined) {
-        const ids = state.config.items.filter(i => (i.category || 'Uncategorized') === t.dataset.pcat).map(i => i.id);
-        p.items = p.items.filter(x => !ids.includes(x));
-        if (t.checked) p.items.push(...ids); else p.off = p.off.filter(x => !ids.includes(x));
-      } else return;
-      saveConfig();
-      renderProfiles();
+    $('#profResult').addEventListener('click', e => {
+      const b = e.target.closest('button');
+      if (!b) return;
+      if (b.dataset.pflog) { showTab('logs'); openLog(b.dataset.pflog); }
+      else if (b.dataset.pfclose !== undefined) $('#profResult').innerHTML = '';
     });
-    $('#profDetail').addEventListener('click', async e => {
-      const p = profileById(state.editProfileId);
-      if (!p) return;
-      if (e.target.id === 'pfDup') newProfile(p);
-      else if (e.target.id === 'pfExport') exportProfile(p);
-      else if (e.target.id === 'pfUse') { state.profileId = p.id; showTab('library'); }
-      else if (e.target.id === 'pfDel') {
-        if (!(await confirmDialog('Delete profile', `<p>Delete the profile <b>${esc(p.name)}</b>? Its items stay in the library.</p>`, 'Delete', true))) return;
-        state.config.profiles = state.config.profiles.filter(x => x.id !== p.id);
-        state.editProfileId = '';
-        await saveConfig();
-        renderProfiles();
-      }
-    });
-
+    $('#bkView').addEventListener('click', e => { const b = e.target.closest('[data-bkopen]'); if (b) openBackup(b.dataset.bkopen); });
     // folders
     $('#folderView').addEventListener('click', async e => {
       const b = e.target.closest('button');
@@ -2997,7 +3053,7 @@
       const b = e.target.closest('button');
       if (!b) return;
       if (b.id === 'trGo') runTransfer();
-      else if (b.dataset.trshow !== undefined) { state.profileId = b.dataset.trshow; showTab('library'); }
+      else if (b.dataset.trprofiles !== undefined) showSub('profiles');
     });
 
     // logs
@@ -3032,7 +3088,6 @@
     }
     renderHeader();
     renderWatchScope();
-    renderAddProfileSelect();
     renderLibrary();
     refreshUndo();
     // Scan this PC on launch (read-only), without blocking the window. The time it shows is checked each minute.

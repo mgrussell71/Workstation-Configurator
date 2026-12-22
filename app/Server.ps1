@@ -597,6 +597,39 @@ function Backup-WcLibrary {
     return [ordered]@{ file = $file }
 }
 
+# Every day the library changes: keep it as it was before the first change, in config\backups (the 7 newest).
+# A file there is a whole library, which Import opens like an export.
+$BackupKeep = 7
+function Get-WcBackupDir { Join-Path $ConfigDir 'backups' }
+function Save-WcDailyBackup {
+    try {
+        if (-not (Test-Path -LiteralPath $ConfigFile)) { return }
+        $dir = Get-WcBackupDir
+        $file = Join-Path $dir ('config-{0}.json' -f (Get-Date -Format 'yyyy-MM-dd'))
+        if (Test-Path -LiteralPath $file) { return }
+        if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+        Copy-Item -LiteralPath $ConfigFile -Destination $file
+        Get-ChildItem -LiteralPath $dir -Filter 'config-*.json' | Sort-Object Name -Descending | Select-Object -Skip $BackupKeep | Remove-Item -Force
+    } catch {
+        Write-WcServer "Could not keep the daily copy of the library: $($_.Exception.Message)"
+    }
+}
+function Get-WcBackups {
+    $dir = Get-WcBackupDir
+    $files = @()
+    if (Test-Path -LiteralPath $dir) {
+        $files = @(Get-ChildItem -LiteralPath $dir -Filter 'config-*.json' | Where-Object { $_.Name -match '^config-(\d{4}-\d{2}-\d{2})\.json$' } |
+            Sort-Object Name -Descending | ForEach-Object { [ordered]@{ name = $_.Name; day = $_.Name.Substring(7, 10); size = $_.Length } })
+    }
+    return [ordered]@{ dir = $dir; keep = $BackupKeep; files = $files }
+}
+function Get-WcBackupText([string]$Name) {
+    if ($Name -notmatch '^config-\d{4}-\d{2}-\d{2}\.json$') { throw 'There is no such backup.' }
+    $file = Join-Path (Get-WcBackupDir) $Name
+    if (-not (Test-Path -LiteralPath $file)) { throw 'There is no such backup.' }
+    return Read-WcTextFile $file
+}
+
 function Get-WcLogs {
     if (-not (Test-Path -LiteralPath $LogDir)) { return [ordered]@{ logs = @() } }
     $logs = @(Get-ChildItem -LiteralPath $LogDir -Filter '*.log' | Sort-Object @{ Expression = { $_.Name -eq 'server.log' } }, @{ Expression = 'Name'; Descending = $true } | ForEach-Object {
@@ -656,10 +689,16 @@ function Invoke-WcRequest($Ctx) {
             }
             'PUT /api/config' {
                 try { $null = ConvertFrom-Json -InputObject $text } catch { throw "Config is not valid JSON: $($_.Exception.Message)" }
+                Save-WcDailyBackup
                 Write-WcTextFile -Path $ConfigFile -Text $text -Backup
                 Send-WcJson $res 200 @{ ok = $true }
             }
             'POST /api/config/backup' { Send-WcJson $res 200 (Backup-WcLibrary) }
+            'GET /api/config/backups' { Send-WcJson $res 200 (Get-WcBackups) }
+            'GET /api/config/backups/file' {
+                $json = Get-WcBackupText ([string]$req.QueryString['name'])
+                Send-WcBytes $res 200 ([Text.Encoding]::UTF8.GetBytes($json)) 'application/json; charset=utf-8'
+            }
             'GET /api/folders' { Send-WcJson $res 200 (Get-WcFolderInfo) }
             'POST /api/folders/plan' { Send-WcJson $res 200 (Get-WcFolderPlans @($body.items)) }
             'POST /api/folders/resolve' {

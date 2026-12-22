@@ -13,3 +13,6 @@ config/config.json
 # Updater: backups of replaced versions, and the installed-version stamp
 /backups/
 app/version.json
+
+# Automatic daily copies of your library (config\backups)
+config/backups/

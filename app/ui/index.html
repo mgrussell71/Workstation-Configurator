@@ -23,17 +23,16 @@
 
 <nav class="tabs">
   <button data-tab="library" class="active">Library</button>
-  <button data-tab="add">Add settings</button>
   <button data-tab="folders">Folders</button>
+  <button data-tab="browser">Browser</button>
   <button data-tab="path">PATH</button>
   <button data-tab="power">Power</button>
-  <button data-tab="browser">Browser</button>
   <button data-tab="profiles">Profiles</button>
-  <button data-tab="transfer">Export / Import</button>
+  <button data-tab="add">Add settings</button>
   <button data-tab="logs">Logs</button>
   <span class="spacer"></span>
   <span id="scanStamp" class="scanstamp" aria-live="polite"></span>
-  <button id="btnScan" class="scan" title="Read every setting the app knows about from this PC: Library, Folders, PATH and Power">Scan this PC</button>
+  <button id="btnScan" class="scan" title="Read every setting the app knows about from this PC: Library, Folders, Browser, PATH and Power">Scan this PC</button>
 </nav>
 
 <main>
@@ -41,15 +40,12 @@
   <section id="tab-library" class="tab active">
     <div class="libhead">
     <div class="toolbar">
-      <label class="inline">Profile <select id="libProfile"></select></label>
       <select id="libCategory"></select>
       <input id="libSearch" type="search" placeholder="Search names, paths, notes">
       <span class="spacer"></span>
       <button id="btnApply" class="primary" title="Set each checked item as its row says under Apply sets">Apply selected</button>
       <button id="btnTurnOff" title="Set each checked item to its other state, usually the Windows default. Undo selected instead puts back what this PC had.">Reverse selected</button>
       <button id="btnUndo" class="undo">Undo selected</button>
-      <button id="btnSaveProfile" title="Save the checked tweaks as a profile">Save as profile</button>
-      <button id="btnExportProfile" hidden title="Download this profile as a single .reg file">Export profile</button>
     </div>
     <div class="toolbar sub">
       <span id="libSummary" class="muted"></span>
@@ -76,8 +72,6 @@
         <button data-sub="power">Power setting</button>
         <button data-sub="blank">Blank item</button>
       </nav>
-      <span class="spacer"></span>
-      <label class="inline">Also add new items to profile <select id="addProfile"></select></label>
     </div>
 
     <div id="sub-import" class="subtab active">
@@ -185,31 +179,42 @@
 
   <!-- PROFILES -->
   <section id="tab-profiles" class="tab">
-    <div class="split">
-      <aside>
-        <div id="profList"></div>
-        <button id="btnNewProfile" class="small">+ New profile</button>
-      </aside>
-      <div id="profDetail" class="grow"></div>
+    <div class="toolbar">
+      <nav class="subtabs">
+        <button data-sub="profiles" class="active">Saved profiles</button>
+        <button data-sub="transfer">Export / Import</button>
+      </nav>
     </div>
-  </section>
 
-  <!-- EXPORT / IMPORT -->
-  <section id="tab-transfer" class="tab">
-    <div class="card">
-      <h3>Export</h3>
-      <p>Saves your whole library to one file: registry and power settings, PATH additions, folder redirections, profiles, power and browser setups and the folder root.</p>
-      <label class="inline"><input type="checkbox" id="exPc" checked> Add a profile with how this PC is set now</label>
-      <p class="hint">The file is readable text. It can hold your PC's name, folder names and paths, so look through it before you share it with others. It holds no undo data and no logs.</p>
-      <button id="btnExportAll" class="strong">Export to a file</button>
+    <div id="sub-profiles" class="subtab active">
+      <p class="hint">A profile is a snapshot of everything this app sets on a PC: the Library's settings, Folders, PATH, Power and Browser. Save one when a PC is set up the way you like, and apply it to a new PC. Profiles are kept in your library, so Export carries them too.</p>
+      <div class="card"><div class="row">
+        <button id="btnSnapProfile" class="strong">Save this PC as a profile...</button>
+        <span class="muted small">Uses the last scan (top right). Nothing on this PC changes.</span>
+      </div></div>
+      <div id="profResult"></div>
+      <div id="profList"></div>
     </div>
-    <div class="card">
-      <h3>Import</h3>
-      <p>Opens an exported file, or a backup copy of a library, and shows what is in it. Only your library changes: nothing on this PC does until you apply it.</p>
-      <div class="row"><input type="file" id="trFile" accept=".json,application/json" aria-label="File to import"><span id="trInfo" class="muted"></span></div>
-      <p class="hint">After an update the app can come with new settings or better wording. <button id="btnStarter" class="small">Compare with the app's own settings</button></p>
+
+    <div id="sub-transfer" class="subtab">
+      <div class="card">
+        <h3>Export</h3>
+        <p>Saves your whole library to one file, to set up a new copy of this app: every setting in the Library (including the ones you added yourself), folder redirections, PATH additions, profiles, power and browser setups, and the folder root.</p>
+        <p class="hint">The file is readable text. It can hold your PC's name, folder names and paths, so look through it before you share it with others. It holds no undo data and no logs.</p>
+        <button id="btnExportAll" class="strong">Export to a file</button>
+      </div>
+      <div class="card">
+        <h3>Import</h3>
+        <p>Opens an exported file, or a backup copy of a library, and shows what is in it. Only your library changes: nothing on this PC does until you apply it.</p>
+        <div class="row"><input type="file" id="trFile" accept=".json,application/json" aria-label="File to import"><span id="trInfo" class="muted"></span></div>
+        <p class="hint">After an update the app can come with new settings or better wording. <button id="btnStarter" class="small">Compare with the app's own settings</button></p>
+      </div>
+      <div class="card">
+        <h3>Automatic backups</h3>
+        <div id="bkView" class="muted">Loading...</div>
+      </div>
+      <div id="trPreview"></div>
     </div>
-    <div id="trPreview"></div>
   </section>
 
   <!-- LOGS -->

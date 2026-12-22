@@ -36,7 +36,7 @@
     return JSON.stringify([it.name, it.category || '', it.requires || 'none', it.notes || '', Object.keys(d).filter(k => d[k]).sort().map(k => [k, d[k]]), it.labels ? [it.labels.on, it.labels.off] : 0]);
   }
   const folderOf = it => { const o = (it.ops || []).find(x => x.action === 'folder'); return o ? low(o.folder) : ''; };
-  const profileSig = p => JSON.stringify([p.name, p.description || '', p.items.slice().sort(), p.off.slice().sort()]);
+  const profileSig = p => JSON.stringify([p.name, p.description || '', p.items.slice().sort(), p.off.slice().sort(), sorted(p.power || null), sorted(p.browser || null), p.page === undefined ? null : p.page]);
 
   // ---------------------------------------------------------------- export
   // pc (optional): { id, name, states } - adds a profile with what is On and Off on that PC.
@@ -146,6 +146,18 @@
   }
   const setupSig = s => JSON.stringify([s.name, Object.keys(s.values).sort().map(k => [k, s.values[k]])]);
 
+  // ---------------------------------------------------------------- profiles
+  // { id, name, description, items, off } - the library items and the state each is in (off: the ones in their reverse).
+  // A profile saved from a PC (a snapshot) also has power (the values of a power setup), browser (those of a browser
+  // setup) and page (the start page; %OneDrive% stands for the OneDrive folder). Older copies keep only the first part.
+  function cleanProfileParts(raw, p) {
+    if (isObj(raw.power)) p.power = cleanSetupValues(raw.power);
+    if (isObj(raw.browser)) p.browser = cleanBrowserValues(raw.browser);
+    if (typeof raw.page === 'string') p.page = raw.page.trim().slice(0, 2000);
+    return p;
+  }
+  const sorted = v => (isObj(v) ? Object.keys(v).sort().map(k => [k, sorted(v[k])]) : v);
+
   // ---------------------------------------------------------------- items the Power tab took over
   // They were library items before; the tab now sets the same things, so they leave the library and its profiles.
   const MOVED_TO_POWER_TAB = ['itm-hib-enable', 'itm-hib-menu', 'itm-hib-nosleep', 'itm-hib-power', 'itm-hib-button', 'itm-hib-lid', 'itm-hib-idle',
@@ -206,7 +218,7 @@
       let id = typeof p.id === 'string' && p.id && p.id.length <= 100 ? p.id : newId('prf-');
       if (pids.has(id)) id = newId('prf-');
       pids.add(id);
-      return { id, name: text(p.name) || 'Untitled', description: text(p.description), items: list, off: (Array.isArray(p.off) ? p.off : []).filter(x => list.includes(x)) };
+      return cleanProfileParts(p, { id, name: text(p.name) || 'Untitled', description: text(p.description), items: list, off: (Array.isArray(p.off) ? p.off : []).filter(x => list.includes(x)) });
     });
     const s = isObj(c.settings) ? clone(c.settings) : {};
     for (const k of ['snapshotRoots', 'snapshotExcludes', 'categoryOrder']) if (s[k] !== undefined) { if (Array.isArray(s[k])) s[k] = s[k].filter(x => typeof x === 'string'); else delete s[k]; }

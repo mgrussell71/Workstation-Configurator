@@ -58,6 +58,28 @@ try {
     1..11 | ForEach-Object { $null = Api POST '/api/config/backup' }
     Check 'only the 10 newest copies are kept' (@(Get-ChildItem (Split-Path $bk.file) -Filter 'config-*.json').Count -eq 10)
 
+    # Daily backups: before the first change of a day, the library as it was goes to config\backups (7 kept).
+    $bdir = (Api GET '/api/config/backups').dir
+    if (Test-Path $bdir) { Remove-Item $bdir -Recurse -Force }
+    $today = Join-Path $bdir ('config-{0}.json' -f (Get-Date -Format 'yyyy-MM-dd'))
+    $cfg2 = '{"schemaVersion":1,"items":[],"profiles":[],"note":"second"}'
+    $null = Api PUT '/api/config' $cfg2
+    Check 'daily backup keeps the library as it was before the change' ((Test-Path $today) -and [IO.File]::ReadAllText($today, [Text.Encoding]::UTF8) -eq $cfg) "$today"
+    $null = Api PUT '/api/config' $cfg2
+    Check 'only one daily backup a day' (@(Get-ChildItem $bdir).Count -eq 1 -and [IO.File]::ReadAllText($today, [Text.Encoding]::UTF8) -eq $cfg)
+    Remove-Item $today
+    1..9 | ForEach-Object { Set-Content (Join-Path $bdir ('config-2000-01-{0:D2}.json' -f $_)) '{}' }
+    $null = Api PUT '/api/config' $cfg2
+    $left = @(Get-ChildItem $bdir | ForEach-Object Name | Sort-Object)
+    Check 'only the 7 newest daily backups are kept' ($left.Count -eq 7 -and $left[0] -eq 'config-2000-01-04.json' -and (Test-Path $today)) ($left -join ', ')
+    $bl = Api GET '/api/config/backups'
+    Check 'backups are listed newest first' ($bl.keep -eq 7 -and $bl.files.Count -eq 7 -and $bl.files[0].day -eq (Get-Date -Format 'yyyy-MM-dd')) ($bl | ConvertTo-Json -Depth 4 -Compress)
+    $bt = Invoke-WebRequest "$base/api/config/backups/file?name=$(Split-Path $today -Leaf)" -Headers $h -UseBasicParsing
+    Check 'a backup can be opened' ([Text.Encoding]::UTF8.GetString($bt.RawContentStream.ToArray()) -eq $cfg2)
+    $bad = $null
+    try { Api GET '/api/config/backups/file?name=..%5Cconfig.json' | Out-Null } catch { $bad = $_.Exception.Response.StatusCode.value__ }
+    Check 'only backup files can be opened' ($bad -eq 500)
+
     $s = Api POST '/api/status' @{ items = @($item) }
     Check 'status notApplied before' ($s.results[0].status -eq 'notApplied') ($s | ConvertTo-Json -Depth 9 -Compress)
     $a = Api POST '/api/apply' @{ items = @($item) }

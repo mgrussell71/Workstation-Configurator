@@ -192,6 +192,7 @@ table.ops td.path { word-break: break-all; }
 .pill.other::before { content: "\2022"; }
 .pill.none, .pill.notApplied { color: var(--muted); font-weight: 400; }
 .st { white-space: nowrap; }
+.notes.st { white-space: normal; overflow-wrap: anywhere; }
 
 .card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; margin-bottom: 12px; }
 .card h3 { color: var(--change); margin: 0 0 8px; font-size: var(--body); }
@@ -218,10 +219,6 @@ details.scope .grid2 { margin-bottom: 8px; }
 .split aside .navitem.active small { color: var(--text); }
 .split aside .navitem small { color: var(--muted); font-weight: 400; display: block; }
 pre.log { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px; min-height: 300px; white-space: pre-wrap; font-family: "Cascadia Mono", Consolas, monospace; font-size: var(--small); margin: 0; }
-.profitems { columns: 2; column-gap: 24px; }
-.profitems .cat { break-inside: avoid; margin-bottom: 10px; }
-.profitems .cat h4 { color: var(--change); margin: 4px 0; display: flex; align-items: center; gap: 6px; }
-.profitems label.inline { color: var(--text); padding: 1px 0; }
 
 dialog { border: 1px solid var(--edge); border-radius: 10px; background: var(--panel); color: var(--text); padding: 18px 20px; width: min(1100px, 94vw); max-height: 90vh; }
 dialog::backdrop { background: rgb(0 0 0 / .5); }
@@ -254,8 +251,6 @@ table.items td.actions .seg button + button { border-left: 1px solid var(--edge)
 table.items td.actions .seg button.cur { background: var(--sel); color: var(--text); font-weight: 700; box-shadow: inset 0 -3px var(--change); }
 h4.opshead { color: var(--change); margin: 8px 0 2px; font-size: var(--small); }
 .muted.small { font-size: var(--small); }
-.profitems .pitem { display: flex; align-items: center; gap: 6px; }
-.profitems .pitem select { padding: 0 4px; font-size: var(--small); }
 .opsedit + button { margin-bottom: 6px; }
 
 /* Folders tab */
@@ -293,8 +288,8 @@ ul.changes li { margin-bottom: 6px; }
 .trlist thead th { position: sticky; top: 0; z-index: 1; background: var(--change-soft); }
 .trlist .cb { width: 34px; }
 .trlist summary { cursor: pointer; font-weight: 600; }
-#tab-transfer p { margin: 8px 0; max-width: 900px; }
-#tab-transfer label.inline { color: var(--text); font-size: var(--body); }
+#sub-transfer p { margin: 8px 0; max-width: 900px; }
+#sub-transfer label.inline, #cfBody label.trline { color: var(--text); font-size: var(--body); }
 label.trline { margin: 4px 0; }
 
 /* PATH tab */
@@ -308,6 +303,7 @@ table.items.paths td.mono { word-break: break-all; }
 /* Power tab */
 table.items.power col.c-pwname { width: 38%; }
 table.items.power col.c-pwmark { width: 110px; }
+table.items.power col.c-pfact { width: 330px; }
 table.items.power thead th { color: var(--change); font-weight: 700; font-size: var(--small); }
 table.items.power td select { max-width: 100%; }
 table.items.power td { vertical-align: middle; }

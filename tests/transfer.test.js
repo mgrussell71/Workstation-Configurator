@@ -281,6 +281,41 @@ t('odd fields become text or go', () => {
   const r = T.read(JSON.stringify(lib([odd], [], { folderRoot: 5, categoryOrder: 'x' })), newId).config, it = r.items[0];
   assert.deepStrictEqual([it.name, it.notes, it.details.does, it.requires, it.type, it.offOps, r.settings], ['Untitled', '7', '', 'none', 'registry', undefined, {}]);
 });
+console.log('Profiles saved from a PC');
+const snap = (power, browser, page) => Object.assign(prof('s', 'Desk PC', ['a', 'f'], ['f']), { power, browser, page });
+const snapLib = (p) => lib([reg('a', 'One', 1), fold('f', 'Documents', '%ROOT%\\Docs')], [p]);
+t('a snapshot keeps its power, browser and start page through export and import', () => {
+  const p = snap({ lid: 2, screen: { ac: 10, dc: 5 }, powerMode: { ac: '00000000-0000-0000-0000-000000000000', dc: null } }, { browser: 'chrome', quiet: { edge: true, chrome: true } }, '%OneDrive%\\LaunchPad\\LaunchPad.html');
+  const got = roundTrip(snapLib(p)).config.profiles[0];
+  assert.deepStrictEqual(got.power, { screen: { ac: 10, dc: 5 }, lid: 2, powerMode: { ac: '00000000-0000-0000-0000-000000000000', dc: null } });
+  assert.deepStrictEqual(got.browser, { browser: 'chrome', quiet: { edge: true, chrome: true } });
+  assert.strictEqual(got.page, '%OneDrive%\\LaunchPad\\LaunchPad.html');
+  assert.deepStrictEqual([got.items, got.off], [['a', 'f'], ['f']]);
+});
+t('odd snapshot parts are cleaned', () => {
+  const got = roundTrip(snapLib(snap({ lid: 'x', standby: 'hibernate', evil: 1 }, { browser: 'opera', quiet: { edge: 'yes', firefox: false } }, 7))).config.profiles[0];
+  assert.deepStrictEqual([got.power, got.browser, got.page], [{ standby: 'hibernate' }, { quiet: { firefox: false } }, undefined]);
+});
+t('a profile without them (older copies) still imports, without them', () => {
+  const got = roundTrip(snapLib(prof('s', 'Desk PC', ['a'], []))).config.profiles[0];
+  assert.deepStrictEqual(Object.keys(got).sort(), ['description', 'id', 'items', 'name', 'off']);
+});
+t('profiles that differ only in power, browser or page compare as different', () => {
+  const mine = snapLib(snap({ lid: 2 }, { browser: 'chrome' }, 'https://a'));
+  for (const other of [snap({ lid: 1 }, { browser: 'chrome' }, 'https://a'), snap({ lid: 2 }, { browser: 'edge' }, 'https://a'), snap({ lid: 2 }, { browser: 'chrome' }, 'https://b'), snap(undefined, { browser: 'chrome' }, 'https://a')]) {
+    const file = roundTrip(snapLib(other)).config;
+    assert.strictEqual(T.compare(mine, file).profiles[0].state, 'differs');
+  }
+  const same = roundTrip(snapLib(snap({ lid: 2 }, { browser: 'chrome' }, 'https://a'))).config;
+  assert.strictEqual(T.compare(mine, same).profiles[0].state, 'same');
+});
+t('merge brings a snapshot in whole', () => {
+  const file = roundTrip(snapLib(snap({ lid: 2 }, { browser: 'firefox' }, 'C:\\x.html'))).config;
+  const mine = lib([reg('a', 'One', 1), fold('f', 'Documents', '%ROOT%\\Docs')]);
+  const out = T.merge(mine, T.compare(mine, file), file, all(T.compare(mine, file)));
+  assert.deepStrictEqual([out.profiles[0].power, out.profiles[0].browser, out.profiles[0].page], [{ lid: 2 }, { browser: 'firefox' }, 'C:\\x.html']);
+});
+
 t('an id used twice is taken once', () => {
   const r = T.read(JSON.stringify(lib([reg('a', 'One', 1), reg('a', 'Two', 2)])), newId);
   assert.deepStrictEqual([r.config.items.length, r.skipped.length], [1, 1]);

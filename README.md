@@ -62,6 +62,7 @@ config\
   starter.json           the starting library shipped with the app
   config.json            your library of settings + profiles (the part you care about)
   config.json.bak        previous version, written on every save
+  backups\               daily copies of config.json (the 7 newest), see Profiles > Export / Import
   machines\<PC>-<id>\    per-PC data: undo.json, key backups, logs\, library\ (copies made before an import)
 ```
 
@@ -77,8 +78,8 @@ at the same moment, OneDrive will create a conflict copy; pick one and delete th
 
 ## Using it
 
-**Scan this PC** (top right): reads everything the app knows about from this PC, read-only: every Library item, the folders, PATH and the
-power settings. Every tab shows that one reading, and **Scanned 10:42** says how old it is. It runs when the app opens and after every Apply
+**Scan this PC** (top right): reads everything the app knows about from this PC, read-only: every Library item, the folders, PATH, the
+power settings and the browsers. Every tab shows that one reading, and **Scanned 10:42** says how old it is. It runs when the app opens and after every Apply
 or Undo, never by itself otherwise, so a change made in Windows Settings shows after the next scan. If the Power tab has changes you have
 not applied, it asks whether to keep them.
 
@@ -95,8 +96,6 @@ not applied, it asks whether to keep them.
   default. The values they replace are saved first.
 - **Undo selected**: restores the values from before the item was first applied on this PC, whichever state that was.
 - After applying, the app tells you if Explorer needs a restart (one click), or if you need to sign out or reboot.
-- Pick a **profile** at the top to see only that profile's items; *Select: not yet applied* then *Apply* is the
-  quickest way to set up a new PC.
 
 **Add settings**: five ways to capture a setting:
 - **Import .reg**: load `.reg` files (any encoding, REGEDIT4 or 5.00) or paste text. Comment lines above a key
@@ -165,19 +164,27 @@ Saved Games, Links, Contacts, Searches) to one place, such as a folder in OneDri
   and Chrome use a new tab page set this way only on PCs managed by an organization, and Firefox has none to set. Browsers show "Managed by your organization" once these are set, because they are policies.
 - Windows opens links from Widgets, Windows Search and Copilot in Edge whatever the default is (except in the European Economic Area).
 - **Save as setup...** keeps the browser and the reminders for your other PCs. **Undo** puts back what this tab changed.
-**Profiles**: named subsets of the library (e.g. *Work laptop*, *Home desktop*, *VM*). For each toggle a profile
-can apply either state.
-
-**Export / Import**: move your whole configuration to another copy of this tool.
-- **Export to a file** saves the whole library (registry and power settings, PATH additions, folder redirections), the profiles, the
-  power and browser setups and the folder root to one `.json` file. It can also add a profile, *As set on <PC>*, with how this PC is set now.
-- **Import** shows what is in the file before anything changes. **Add to my library** brings in what is new; where the file and your library
-  differ, yours stays unless you tick it. **Replace my library** makes it a copy of the file.
-- **Compare with the app's own settings** does the same with the settings that come with the app. After an update that adds settings or
-  improves their wording, the Library offers this once; items you changed yourself are left unticked.
-- Importing changes only the library. To set up the PC, pick the profile in the Library, then *Select: not yet applied* and *Apply selected*.
-- Your library is copied to `machines\<PC>-<id>\library\` first (the 10 newest are kept). Import such a copy to go back.
-- The file is readable text and can hold your PC's name, folder names and paths. Undo data and logs are not in it.
+**Profiles**, in two parts:
+- **Saved profiles**: a profile is a snapshot of everything the app sets on a PC, to set up another PC the same way.
+  - **Save this PC as a profile...** keeps, from the last scan, the state of every Library item (which covers Folders and PATH too),
+    the Power tab's values, and the default browser, its reminders and the start page. A start page in your OneDrive folder is kept as
+    `%OneDrive%\...`, so it works on PCs where OneDrive is somewhere else. Rows you changed but have not applied are not in it.
+  - **Apply to this PC...** lists every change the profile would make on this PC, by tab. Untick what you want to leave as it is; one
+    Apply does the rest, and Undo on each tab puts back what this PC had. A start page file that this PC does not have is left unticked.
+  - **Rename** and **Delete** change only your library.
+- **Export / Import**: move your whole configuration to a new copy of this tool.
+  - **Export to a file** saves the whole library (every setting, including the ones you added yourself, PATH additions, folder
+    redirections), the profiles, the power and browser setups and the folder root to one `.json` file. A profile cannot be exported on its
+    own, because it needs the settings it uses.
+  - **Import** shows what is in the file before anything changes. **Add to my library** brings in what is new; where the file and your library
+    differ, yours stays unless you tick it. **Replace my library** makes it a copy of the file.
+  - **Compare with the app's own settings** does the same with the settings that come with the app. After an update that adds settings or
+    improves their wording, the Library offers this once; items you changed yourself are left unticked.
+  - Importing changes only the library. To set up the PC, apply a profile on **Saved profiles**.
+  - Your library is copied to `machines\<PC>-<id>\library\` first (the 10 newest are kept). Import such a copy to go back.
+  - **Automatic backups**: on each day you change your library, a copy of it as it was before the first change is kept in
+    `config\backups\` (the 7 newest). Click a day to open it like an import.
+  - The file is readable text and can hold your PC's name, folder names and paths. Undo data and logs are not in it.
 
 **Logs**: every apply and undo run on this PC.
 
@@ -219,24 +226,24 @@ can apply either state.
 Groups are listed in the order given by `settings.categoryOrder` (an array of category names); any others follow
 alphabetically.
 
-A profile lists its item ids in `items`; ids also listed in `off` are applied in their reverse state.
+A profile lists its item ids in `items`; ids also listed in `off` are applied in their reverse state. A profile saved from a PC
+also has `power` (the values of a power setup), `browser` (`{ browser, quiet }`, like a browser setup) and `page` (the start page;
+`%OneDrive%` stands for the OneDrive folder). Copies of the app from before these were added keep only `items` and `off`.
 
 `power` ops set a power setting in the plan that is **active when you apply** (like `powercfg ... SCHEME_CURRENT`)
 and take effect immediately. `subgroup` / `setting` are GUIDs or powercfg aliases; `ac` (plugged in) and `dc`
 (on battery) are numbers in the setting's units, or `null` to leave that side alone. Items with power ops have
 `"type": "power"`; one item can mix registry and power ops. Undo restores the previous values in the same plan.
-Export profile writes power ops as `powercfg` commands in comments, because a `.reg` file cannot change them.
 
 `folder` ops (`{ "action": "folder", "folder": "Desktop", "path": "%ROOT%\\Desktop" }`, item `"type": "folder"`)
 redirect a user folder. `folder` is one of `Desktop`, `Documents`, `Downloads`, `Pictures`, `Music`, `Videos`,
 `Favorites`, `SavedGames`, `Links`, `Contacts`, `Searches`. `%ROOT%` is `settings.folderRoot`. Applying writes
 `HKCU\...\Explorer\User Shell Folders` (plus the other names Windows keeps for the same folder, and the
 `Shell Folders` cache) with the target resolved for this PC, using `%USERPROFILE%` when it is inside the profile.
-Export profile lists folder ops as comments.
 
 `path` ops (`{ "action": "path", "mode": "add", "scope": "user", "dir": "C:\\Tools" }`, item `"type": "path"`) add a folder to
 the end of PATH, or take it out with `"mode": "remove"`. `scope` is `user` or `machine` (System PATH). `dir` may use the same
-variables as folder targets, except `%ROOT%`, and is written as a full path. Export profile lists path ops as comments.
+variables as folder targets, except `%ROOT%`, and is written as a full path.
 
 ## Safety notes
 
