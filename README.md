@@ -160,9 +160,9 @@ Saved Games, Links, Contacts, Searches) to one place, such as a folder in OneDri
   PDFs. The app uses Microsoft's way for organizations (a default associations file in `%ProgramData%\Workstation Configurator`
   and the policy that points at it), so Windows sets it at the next sign-in and again at every sign-in, for every user of the PC.
 - **Asks to be the default**: turn off each browser's reminder to make it the default.
-- **Start page**: a web address or a file (such as your own `LaunchPad.html`), chosen on each PC. It becomes the home page, the page a new
-  window opens with, and in Edge and Chrome the new tab page. You can still change them in each browser; Firefox keeps its own new tab
-  page. Browsers show "Managed by your organization" once these are set, because they are policies.
+- **Start page**: a web address or a file (such as your own `LaunchPad.html`), chosen on each PC. It becomes the home page (the home button)
+  and the page a new window opens with. You can still change them in each browser. A new tab still opens the browser's own page: Edge
+  and Chrome use a new tab page set this way only on PCs managed by an organization, and Firefox has none to set. Browsers show "Managed by your organization" once these are set, because they are policies.
 - Windows opens links from Widgets, Windows Search and Copilot in Edge whatever the default is (except in the European Economic Area).
 - **Save as setup...** keeps the browser and the reminders for your other PCs. **Undo** puts back what this tab changed.
 **Profiles**: named subsets of the library (e.g. *Work laptop*, *Home desktop*, *VM*). For each toggle a profile

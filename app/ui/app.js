@@ -2214,12 +2214,13 @@
     chrome: [[BR.chrome, 'DefaultBrowserSettingEnabled', 0]],
     firefox: [[BR.firefox, 'DontCheckDefaultBrowser', 1]]
   };
-  // The start page for one browser: [path, name, kind, value].
+  // The start page for one browser: [path, name, kind, value]. Not the new tab page: Edge and Chrome use theirs only on PCs
+  // managed by an organization, and Firefox has none to set.
   function brPageValues(kind, url) {
     if (kind === 'firefox') { const k = BR.firefox + '\\Homepage'; return [[k, 'URL', 'String', url], [k, 'StartPage', 'String', 'homepage'], [k, 'Locked', 'DWord', 0]]; }
     const k = BR[kind] + '\\Recommended';
     return [[k, 'HomepageLocation', 'String', url], [k, 'HomepageIsNewTabPage', 'DWord', 0], [k, 'ShowHomeButton', 'DWord', 1], [k, 'RestoreOnStartup', 'DWord', 4],
-      [k + '\\RestoreOnStartupURLs', '1', 'String', url], [k, 'NewTabPageLocation', 'String', url]];
+      [k + '\\RestoreOnStartupURLs', '1', 'String', url]];
   }
   const brReg = (r, path, name) => { const v = r.reg[path + '|' + name]; return v === undefined ? null : v; };
   // A file path becomes a file:/// address; a web address stays as it is.
@@ -2289,6 +2290,9 @@
           if (url) { if (now !== v) pg.push({ action: 'set', path, name, kind, data: v }); }
           else if (now != null) pg.push({ action: 'deleteValue', path, name });
         }
+        // Earlier versions also set the new tab page in Edge and Chrome; take it away.
+        const nt = x.kind === 'firefox' ? null : BR[x.kind] + '\\Recommended';
+        if (nt && brReg(r, nt, 'NewTabPageLocation') != null) pg.push({ action: 'deleteValue', path: nt, name: 'NewTabPageLocation' });
       }
     }
     if (pg.length) items.push({ id: 'brw-pages', type: 'registry', name: 'Browser start page', requires: 'none', ops: pg });
@@ -2331,9 +2335,8 @@
       h += row('quiet.' + x.kind, `${x.name} asks to be the default`, x.kind === 'edge' ? 'Also Edge\'s offers to use its recommended settings.' : '',
         pwChoiceSelect('br.quiet.' + x.kind, f.quiet[x.kind] ? 'quiet' : 'asks', [['quiet', 'Off'], ['asks', 'Allowed']], false, `${x.name} asks to be the default`));
     }
-    const names = r.browsers.filter(x => x.kind !== 'firefox').map(x => x.name).join(' and ');
-    const pageNote = 'The home page and the page a new window opens with' + (names ? `, and the new tab page in ${names}` : '') + '. You can still change them in each browser.' +
-      (r.browsers.some(x => x.kind === 'firefox') ? ' Firefox keeps its own new tab page.' : '') + ' Empty: each browser\'s own pages.';
+    const pageNote = 'The home page (the home button) and the page a new window opens with. You can still change them in each browser. ' +
+      'A new tab still opens the browser\'s own page: no browser lets a home PC set that. Empty: each browser\'s own pages.';
     h += row('page', 'Start page', pageNote, `<div class="row" style="margin:0"><input id="brPage" class="mono grow" spellcheck="false" placeholder="https://... or C:\\...\\LaunchPad.html" value="${esc(f.page || '')}"><button id="brBrowse">Browse...</button></div>`);
     h += '</tbody></table>';
     const undoable = BR.ids.filter(id => state.undoIds.has(id));
