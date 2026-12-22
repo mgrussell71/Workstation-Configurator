@@ -325,3 +325,16 @@ input[type=radio] { width: 16px; height: 16px; margin: 0; accent-color: var(--ch
 .pv[data-dark] { --p-page: var(--d-page); --p-panel: var(--d-panel); --p-side: var(--d-side); --p-sel: var(--d-sel); --p-line: var(--d-line); --p-text: var(--d-text); --p-muted: var(--d-muted); --p-ok: var(--d-ok); --p-change: var(--d-change); --p-on-change: var(--d-on-change); }
 .pv { display: grid; grid-template-columns: 34% 1fr; border: 1px solid var(--p-line); border-radius: 5px; overflow: hidden; background: var(--p-page); color: var(--p-text); font-size: 11px; font-weight: 400; line-height: 1.5; } .pv span { display: block; padding: 0 5px; }
 .pv > span:first-child { background: var(--p-side); border-right: 1px solid var(--p-line); padding: 5px 0; } .pv .on { background: var(--p-sel); } .pv .box { margin: 6px; padding: 4px 0 6px; border: 1px solid var(--p-line); border-radius: 4px; background: var(--p-panel); } .pv .ok { color: var(--p-ok); } .pv .sub { color: var(--p-muted); } .pv .go { display: inline-block; margin: 2px 5px 0; border-radius: 3px; background: var(--p-change); color: var(--p-on-change); }
+
+/* The walk-through (Help): the page dimmed except the areas of the step, a ring round each, and the step's card. */
+#tour { position: fixed; inset: 0; z-index: 40; }
+#tour[hidden] { display: none; }
+.tourdim { position: absolute; inset: 0; width: 100%; height: 100%; }
+.tourshade { fill: rgb(0 0 0 / .55); }
+.tourring { position: absolute; border: 3px solid var(--change); border-radius: 8px; pointer-events: none; box-shadow: 0 0 0 3px var(--change-soft); }
+#tourCard { position: absolute; width: min(430px, 92vw); background: var(--panel); color: var(--text); border: 1px solid var(--edge); border-radius: 10px; padding: 14px 18px; box-shadow: 0 8px 30px rgb(0 0 0 / .35); }
+#tourCard h2 { margin: 2px 0 8px; font-size: var(--box); color: var(--change); }
+#tourCard p { margin: 0; line-height: 1.45; }
+#tourCard .dlg-actions { align-items: center; margin-top: 14px; }
+#tourCard #tourSkip { padding: 0; }
+.tourstep { color: var(--muted); font-size: var(--small); }

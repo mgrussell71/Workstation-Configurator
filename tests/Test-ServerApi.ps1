@@ -43,6 +43,7 @@ try {
 
     $info = Api GET '/api/info'
     Check 'info has machineId' ([bool]$info.machineId) ($info | ConvertTo-Json -Compress)
+    Check 'info says whether the library was just made' ($info.newLibrary -is [bool]) ($info | ConvertTo-Json -Compress)
 
     $cfg = '{"schemaVersion":1,"items":[],"profiles":[],"note":"caf' + [char]92 + 'u00e9 ' + [char]0x00E9 + '"}'   # a JSON escape plus a real e-acute
     Invoke-WebRequest "$base/api/config" -Method PUT -Headers $h -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($cfg)) -UseBasicParsing | Out-Null

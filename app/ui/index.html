@@ -14,6 +14,7 @@
   <div class="brand">Workstation Configurator</div>
   <div id="machine" class="machine"></div>
   <button id="btnUpdate" class="ghost small" aria-live="polite">Check for updates</button>
+  <button id="btnHelp" class="ghost small" title="A short walk through the app, step by step">Help</button>
   <button id="btnSettings" class="ghost small" title="Updates, light or dark, and the colours of each">Settings</button>
   <button id="btnRestartExplorer" class="ghost small" title="Restart Windows Explorer (taskbar, desktop and File Explorer windows)">Restart Explorer</button>
   <button id="btnRestartApp" class="ghost small" title="Restart the configurator: reloads the app and your library, keeps the same window and admin rights">Restart app</button>
@@ -274,6 +275,23 @@
     <button id="cfOk" class="primary">OK</button>
   </div>
 </dialog>
+
+<!-- The walk-through (Help): dims the page except the areas of the step, and explains them. -->
+<div id="tour" hidden>
+  <svg class="tourdim" aria-hidden="true"><defs><mask id="tourMask"><rect width="100%" height="100%" fill="white"></rect><g id="tourHoles"></g></mask></defs><rect class="tourshade" width="100%" height="100%" mask="url(#tourMask)"></rect></svg>
+  <div id="tourRings"></div>
+  <div id="tourCard" role="dialog" aria-modal="true" aria-labelledby="tourTitle">
+    <div class="tourstep" id="tourCount"></div>
+    <h2 id="tourTitle"></h2>
+    <p id="tourText"></p>
+    <div class="dlg-actions">
+      <button id="tourSkip" class="link">Close the tour</button>
+      <span class="spacer"></span>
+      <button id="tourBack">Back</button>
+      <button id="tourNext" class="strong">Next</button>
+    </div>
+  </div>
+</div>
 
 <div id="busy" hidden><div class="spinner"></div><div id="busyText"></div></div>
 <div id="toast"></div>

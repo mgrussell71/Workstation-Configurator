@@ -50,9 +50,12 @@ $ConfigDir = Get-WcConfigDir -AppRoot $AppRoot -Override $ConfigDir
 $ConfigFile = Join-Path $ConfigDir 'config.json'
 # First run: start the library from the starter file shipped with the app (config.json itself is never in git).
 $StarterFile = Join-Path $AppRoot 'config\starter.json'
+# A brand-new library: the page then shows the walk-through once.
+$NewLibrary = $false
 if (-not (Test-Path -LiteralPath $ConfigFile) -and (Test-Path -LiteralPath $StarterFile)) {
     if (-not (Test-Path -LiteralPath $ConfigDir)) { New-Item -ItemType Directory -Path $ConfigDir -Force | Out-Null }
     Copy-Item -LiteralPath $StarterFile -Destination $ConfigFile
+    $NewLibrary = $true
 }
 $MachineId = Get-WcMachineId
 $MachinesDir = Join-Path $ConfigDir 'machines'
@@ -283,6 +286,7 @@ function Get-WcInfo {
         interactiveUser = if ($Interactive) { $Interactive.Name } else { $null }
         hkcuRedirected  = [bool]$script:WcUserSid
         configDir       = $ConfigDir
+        newLibrary      = $NewLibrary
         stateDir        = $StateDir
         stateName       = (Split-Path $StateDir -Leaf)
         version         = (Get-WcAppVersion $AppDir)

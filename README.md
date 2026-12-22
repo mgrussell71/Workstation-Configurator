@@ -78,6 +78,9 @@ at the same moment, OneDrive will create a conflict copy; pick one and delete th
 
 ## Using it
 
+**Help** (top): a walk through the app in 15 steps. Each step opens its tab, dims the rest of the page and outlines what it explains;
+**Back**, **Next**, or **Close the tour** (Esc). It starts by itself once, the first time a new copy opens with a brand-new library.
+
 **Scan this PC** (top right): reads everything the app knows about from this PC, read-only: every Library item, the folders, PATH, the
 power settings and the browsers. Every tab shows that one reading, and **Scanned 10:42** says how old it is. It runs when the app opens and after every Apply
 or Undo, never by itself otherwise, so a change made in Windows Settings shows after the next scan. If the Power tab has changes you have

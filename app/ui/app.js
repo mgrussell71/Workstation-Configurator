@@ -177,6 +177,7 @@
     if (!Array.isArray(out.settings.snapshotExcludes)) out.settings.snapshotExcludes = DEFAULT_EXCLUDES.slice();
     if (typeof out.settings.folderRoot !== 'string') out.settings.folderRoot = '';
     if (typeof out.settings.starterSeen !== 'string') out.settings.starterSeen = '';
+    if (typeof out.settings.tourSeen !== 'string') out.settings.tourSeen = '';
     if (!Array.isArray(out.settings.categoryOrder)) out.settings.categoryOrder = [];
     // The Power tab took over the hibernate items, Fast Startup and the unattended sleep timeout.
     Transfer.dropMoved(out);
@@ -2691,6 +2692,107 @@
     checkStatus(next.items, true).catch(e => toast('Could not check status: ' + e.message, 'error'));
   }
 
+  // ------------------------------------------------------------------ the walk-through (Help)
+  // Step by step through the app: each step opens its tab, dims the page except its areas (a ring round each) and
+  // explains them. Help starts it; a brand-new library (made from starter.json) starts it once by itself.
+  // at: the areas, as selectors; one ending in '*' takes every match, the others the first.
+  const TOUR = [
+    { tab: 'library', at: ['#scanStamp', '#btnScan'], title: 'Scan this PC',
+      text: 'Reads every setting this app knows about from this PC, without changing anything. Every tab shows that reading, and the time next to it says how old it is. It runs when the app opens and after each Apply or Undo; click it after you change something in Windows yourself.' },
+    { tab: 'library', at: ['#libList'], title: 'The Library',
+      text: 'Every setting you keep, in groups such as Taskbar and File Explorer. The app comes with a starter set, and you can add your own.' },
+    { tab: 'library', at: ['#libList tr.item'], title: 'One setting',
+      text: 'Click its name to see what it does and what each state means. The status shows how this PC is set now, and the switch on the right sets it straight away.' },
+    { tab: 'library', at: ['#btnApply', '#btnTurnOff', '#btnUndo'], title: 'Apply, Reverse and Undo',
+      text: 'Tick settings, then: Apply selected sets them as their rows say, Reverse selected sets their other state, and Undo selected puts back what this PC had before. What a PC has is always saved first.' },
+    { tab: 'library', at: ['#selNeeds'], title: 'Not yet applied',
+      text: 'Ticks every setting this PC does not have yet, so one Apply brings the PC up to date.' },
+    { tab: 'folders', at: ['#folderView'], title: 'Folders',
+      text: 'Move Desktop, Documents, Downloads and the others to one place, such as OneDrive. On points Windows at the new place and Off puts it back; you choose whether the files move with it.' },
+    { tab: 'browser', at: ['#browserView table'], title: 'Browser',
+      text: 'One default browser for web links and PDFs, no more "make me your default" reminders, and your own start page for the home button and new windows.' },
+    { tab: 'path', at: ['#tab-path .card'], title: 'PATH',
+      text: 'Make a program such as terraform.exe work from any command prompt by adding its folder to PATH. Nothing else in PATH is touched.' },
+    { tab: 'power', at: ['#powerView table'], title: 'Power',
+      text: 'Sleep or hibernate, the lid and buttons, the screen and Power mode, plugged in and on battery, in one table. Change rows, then Apply changes only what differs.' },
+    { tab: 'power', at: ['#pwSetup', '#pwSave'], title: 'Setups',
+      text: 'Keep the Power table (or the Browser one) under a name such as Laptop, then pick it from the same list on your other PCs.' },
+    { tab: 'profiles', sub: 'profiles', at: ['#btnSnapProfile'], title: 'Save this PC as a profile',
+      text: 'When a PC is set up the way you like, keep all of it as a profile: the Library\'s settings, Folders, PATH, Power and Browser.' },
+    { tab: 'profiles', sub: 'profiles', at: ['#profList'], title: 'Apply a profile to a new PC',
+      text: 'Apply to this PC lists every change the profile would make, tab by tab. Untick what you want to leave as it is, and one Apply sets the rest.' },
+    { tab: 'profiles', sub: 'transfer', at: ['#sub-transfer .card*'], title: 'Export, Import and backups',
+      text: 'Export saves your whole library to a file, to set up a new copy of the app; Import shows what is in a file before it changes anything. A copy of your library is also kept each day you change it.' },
+    { tab: 'add', at: ['#tab-add .subtabs'], title: 'Add settings',
+      text: 'Capture a setting the Library does not have yet: import a .reg file, read a registry key, or watch what changes while you flip a switch in Windows Settings.' },
+    { tab: 'logs', at: ['.tabs [data-tab=logs]', '#btnUpdate', '#btnHelp'], title: 'Logs, updates and Help',
+      text: 'Logs records every Apply and Undo on this PC. Check for updates installs new versions of the app and leaves your library as it is. Help shows this tour again any time.' }
+  ];
+  const tour = { i: -1, back: '' };
+
+  function startTour() {
+    if (tour.i >= 0) return;
+    const a = $('.tabs button.active');
+    tour.back = a ? a.dataset.tab : 'library';
+    $('#tour').hidden = false;
+    if (!state.config.settings.tourSeen) { state.config.settings.tourSeen = '1'; saveConfig(); }
+    showTourStep(0);
+  }
+  function endTour() {
+    if (tour.i < 0) return;
+    tour.i = -1;
+    $('#tour').hidden = true;
+    showTab(tour.back || 'library');
+  }
+  function tourAreas(step) {
+    const els = [];
+    for (const s of step.at) {
+      if (s.endsWith('*')) els.push(...$$(s.slice(0, -1)));
+      else { const e = $(s); if (e) els.push(e); }
+    }
+    return els.filter(e => e.offsetParent !== null || e.getClientRects().length);
+  }
+  async function showTourStep(i) {
+    tour.i = i;
+    const step = TOUR[i];
+    showTab(step.tab);
+    if (step.sub) showSub(step.sub);
+    const els = tourAreas(step);
+    if (els.length) els[0].scrollIntoView({ block: els[0].getBoundingClientRect().height > innerHeight * 0.6 ? 'start' : 'center' });
+    $('#tourCount').textContent = `Step ${i + 1} of ${TOUR.length}`;
+    $('#tourTitle').textContent = step.title;
+    $('#tourText').textContent = step.text;
+    $('#tourBack').disabled = i === 0;
+    $('#tourNext').textContent = i === TOUR.length - 1 ? 'Done' : 'Next';
+    // Let the tab draw and the scroll settle first.
+    await new Promise(r => setTimeout(r, 80));
+    if (tour.i !== i) return;
+    placeTour();
+    $('#tourNext').focus();
+  }
+  // The holes in the shade and the rings go round the areas as they are on screen now; the card goes below them,
+  // above them, or in a corner when they fill the window.
+  function placeTour() {
+    if (tour.i < 0) return;
+    const pad = 6, vw = innerWidth, vh = innerHeight;
+    const rects = tourAreas(TOUR[tour.i]).map(e => e.getBoundingClientRect()).map(r => ({
+      left: Math.max(4, r.left - pad), top: Math.max(4, r.top - pad), right: Math.min(vw - 4, r.right + pad), bottom: Math.min(vh - 4, r.bottom + pad)
+    })).filter(r => r.right > r.left && r.bottom > r.top);
+    $('#tourHoles').innerHTML = rects.map(r => `<rect x="${r.left}" y="${r.top}" width="${r.right - r.left}" height="${r.bottom - r.top}" rx="8" fill="black"></rect>`).join('');
+    $('#tourRings').innerHTML = rects.map(r => `<div class="tourring" style="left:${r.left}px;top:${r.top}px;width:${r.right - r.left}px;height:${r.bottom - r.top}px"></div>`).join('');
+    const card = $('#tourCard'), cw = card.offsetWidth, ch = card.offsetHeight, gap = 14;
+    let left = 16, top = vh - ch - 16;
+    if (rects.length) {
+      const box = { left: Math.min(...rects.map(r => r.left)), top: Math.min(...rects.map(r => r.top)), right: Math.max(...rects.map(r => r.right)), bottom: Math.max(...rects.map(r => r.bottom)) };
+      left = Math.min(Math.max(16, box.left), vw - cw - 16);
+      if (box.bottom + gap + ch <= vh - 8) top = box.bottom + gap;
+      else if (box.top - gap - ch >= 8) top = box.top - gap - ch;
+      else { left = vw - cw - 24; top = vh - ch - 24; }
+    } else { left = (vw - cw) / 2; top = (vh - ch) / 2; }
+    card.style.left = left + 'px';
+    card.style.top = top + 'px';
+  }
+
   // ------------------------------------------------------------------ logs
   async function loadLogs() {
     let r;
@@ -2738,6 +2840,18 @@
     $$('.subtabs button').forEach(b => b.addEventListener('click', () => showSub(b.dataset.sub)));
 
     $('#btnSettings').addEventListener('click', openSettings);
+    $('#btnHelp').addEventListener('click', startTour);
+    $('#tourNext').addEventListener('click', () => (tour.i < TOUR.length - 1 ? showTourStep(tour.i + 1) : endTour()));
+    $('#tourBack').addEventListener('click', () => { if (tour.i > 0) showTourStep(tour.i - 1); });
+    $('#tourSkip').addEventListener('click', endTour);
+    document.addEventListener('keydown', e => {
+      if (tour.i < 0) return;
+      if (e.key === 'Escape') { e.preventDefault(); endTour(); }
+      else if (e.key === 'ArrowRight') $('#tourNext').click();
+      else if (e.key === 'ArrowLeft' && tour.i > 0) showTourStep(tour.i - 1);
+    });
+    window.addEventListener('resize', placeTour);
+    window.addEventListener('scroll', placeTour, true);
     $('#settingsClose').addEventListener('click', () => $('#settingsDlg').close());
     $('#updAuto').addEventListener('change', setAutoCheck);
     $('#btnRestartApp').addEventListener('click', restartApp);
@@ -3093,6 +3207,8 @@
     // Scan this PC on launch (read-only), without blocking the window. The time it shows is checked each minute.
     scanPc(false);
     setInterval(renderScanStamp, 60000);
+    // A brand-new library: walk through the app once, when the first scan has filled the tabs.
+    if (state.info.newLibrary && !state.config.settings.tourSeen) (state.scanning || Promise.resolve()).then(startTour);
 
     $('#btnUpdate').addEventListener('click', () => checkForUpdate(true));
     showUpdateState();
