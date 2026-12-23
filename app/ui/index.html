@@ -188,13 +188,29 @@
     </div>
 
     <div id="sub-profiles" class="subtab active">
-      <p class="hint">A profile is a snapshot of everything this app sets on a PC: the Library's settings, Folders, PATH, Power and Browser. Save one when a PC is set up the way you like, and apply it to a new PC. Profiles are kept in your library, so Export carries them too.</p>
+      <div id="profHome">
+      <p class="hint">A profile is a snapshot of everything this app sets on a PC: the Library's settings, Folders, PATH, Power and Browser. Save one when a PC is set up the way you like, and apply it to a new PC. Open one to see it next to this PC and change it. Profiles are kept in your library, so Export carries them too.</p>
       <div class="card"><div class="row">
         <button id="btnSnapProfile" class="strong">Save this PC as a profile...</button>
         <span class="muted small">Uses the last scan (top right). Nothing on this PC changes.</span>
       </div></div>
-      <div id="profResult"></div>
       <div id="profList"></div>
+      </div>
+      <div id="profResult"></div>
+      <div id="profOpen" hidden>
+        <div class="libhead">
+          <div class="row"><button id="pfBack">Back to profiles</button><h3 id="pfName"></h3><span id="pfAbout" class="muted small"></span><span class="spacer"></span>
+            <label class="inline">Show <select id="pfShow"><option value="diff"></option><option value="in"></option><option value="all"></option></select></label></div>
+          <div class="row">
+            <button id="pfApply" class="primary">Apply to this PC...</button>
+            <button id="pfSave" class="strong" title="Keep your changes in this profile. Nothing on this PC changes.">Save changes</button>
+            <button id="pfSaveAs">Save as new profile...</button>
+            <button id="pfReset" title="Show the profile as it was saved">Undo my changes</button>
+            <span id="pfCount"></span>
+          </div>
+        </div>
+        <div id="pfRows"></div>
+      </div>
     </div>
 
     <div id="sub-transfer" class="subtab">

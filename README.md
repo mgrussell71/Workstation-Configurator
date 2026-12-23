@@ -200,6 +200,9 @@ Saved Games, Links, Contacts, Searches) to one place, such as a folder in OneDri
     `%OneDrive%\...`, so it works on PCs where OneDrive is somewhere else. Rows you changed but have not applied are not in it.
   - **Apply to this PC...** lists every change the profile would make on this PC, by tab. Untick what you want to leave as it is; one
     Apply does the rest, and Undo on each tab puts back what this PC had. A start page file that this PC does not have is left unticked.
+  - **Open** shows the profile next to this PC: what differs, everything in the profile, or all settings. Change any row, or set it to
+    *Leave as it is* to take it out of the profile. **Apply to this PC...** uses what the table shows, saved or not; **Save changes**
+    keeps it in the profile and **Save as new profile...** in another one.
   - **Rename** and **Delete** change only your library.
 - **Export / Import**: move your whole configuration to a new copy of this tool.
   - **Export to a file** saves the whole library (every setting, including the ones you added yourself, PATH additions, folder

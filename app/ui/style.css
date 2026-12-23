@@ -303,7 +303,15 @@ table.items.paths td.mono { word-break: break-all; }
 /* Power tab */
 table.items.power col.c-pwname { width: 38%; }
 table.items.power col.c-pwmark { width: 110px; }
-table.items.power col.c-pfact { width: 330px; }
+table.items.power col.c-pfact { width: 390px; }
+/* A profile opened next to this PC */
+table.items.pf col.c-pfnow { width: 22%; }
+table.items.pf col.c-pwmark { width: 140px; }
+table.items.pf td.pfnow { white-space: pre-line; overflow-wrap: anywhere; }
+label.pfside { margin: 2px 0; }
+label.pfside span { min-width: 84px; }
+.pfpage { margin: 6px 0 0; }
+#pfName { margin: 0; font-size: var(--box); }
 table.items.power thead th { color: var(--change); font-weight: 700; font-size: var(--small); }
 table.items.power td select { max-width: 100%; }
 table.items.power td { vertical-align: middle; }

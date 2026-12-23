@@ -751,7 +751,7 @@
       state.scannedAt = new Date();
       state.scanErrors = errs;
       renderScanStamp(); updateSummary();
-      renderLibrary(); renderFolders(); renderPath(); renderPowerTab(); renderBrowserTab();
+      renderLibrary(); renderFolders(); renderPath(); renderPowerTab(); renderBrowserTab(); renderProfile();
       if (errs.length) toast('Part of the scan did not work:\n' + errs.join('\n'), 'error');
       else if (manual) toast('Scanned this PC.');
     })();
@@ -1430,12 +1430,13 @@
   }
 
   function renderProfiles() {
+    renderProfile();
     const ps = state.config.profiles;
     if (!ps.length) { $('#profList').innerHTML = '<div class="empty">No profiles yet. When this PC is set up the way you like, click <b>Save this PC as a profile</b>.</div>'; return; }
     let h = `<table class="items power"><colgroup><col><col class="c-pfact"></colgroup><thead><tr><th>Profile</th><th></th></tr></thead><tbody>`;
     for (const p of ps) {
       h += `<tr class="item"><td class="name"><b>${esc(p.name)}</b>${p.description ? `<div class="notes">${esc(p.description)}</div>` : ''}<div class="notes">${esc(profileParts(p))}</div></td>
-        <td class="actions"><button class="primary small" data-pfapply="${esc(p.id)}">Apply to this PC...</button><button class="small" data-pfrename="${esc(p.id)}">Rename</button><button class="small ghost danger" data-pfdel="${esc(p.id)}">Delete</button></td></tr>`;
+        <td class="actions"><button class="small" data-pfopen="${esc(p.id)}" title="See it next to this PC, change it, save it or apply it">Open</button><button class="primary small" data-pfapply="${esc(p.id)}">Apply to this PC...</button><button class="small" data-pfrename="${esc(p.id)}">Rename</button><button class="small ghost danger" data-pfdel="${esc(p.id)}">Delete</button></td></tr>`;
     }
     $('#profList').innerHTML = h + '</tbody></table>';
   }
@@ -1501,17 +1502,302 @@
     renderProfiles();
   }
 
-  // Everything applying a profile would change on this PC: { jobs, pw, br, notes, pageWarn }.
-  async function profilePlan(p) {
-    const out = { jobs: [], pw: [], br: [], notes: [], pageWarn: '' };
+  // ---- one profile opened: this PC next to the profile, every row can be changed
+  // state.prof = { id, draft, base, show, touched }. The draft is a copy: Save changes writes it to the library, Apply uses
+  // it as it is, saved or not. What the draft leaves out ("Leave as it is") stays as each PC has it.
+  const PF_LEAVE = 'Leave as it is';
+  const pfClone = x => JSON.parse(JSON.stringify(x));
+  const pfSig = p => {
+    const s = v => (v && typeof v === 'object' && !Array.isArray(v) ? Object.keys(v).sort().map(k => [k, s(v[k])]) : v);
+    return JSON.stringify([p.items.slice().sort(), p.off.slice().sort(), s(p.power || {}), s(p.browser || {}), typeof p.page === 'string' ? p.page : null]);
+  };
+  const pfDirty = () => !!state.prof && pfSig(state.prof.draft) !== state.prof.base;
+
+  async function openProfile(p) {
+    if (!(await lastScan())) return;
+    $('#profResult').innerHTML = '';
+    state.prof = { id: p.id, draft: pfClone(p), base: pfSig(p), show: 'diff', touched: new Set() };
+    renderProfiles();
+    $('main').scrollTop = 0;
+  }
+  async function closeProfile() {
+    if (pfDirty() && !(await confirmDialog('Close the profile', `<p>You changed <b>${esc(state.prof.draft.name)}</b> and have not saved it. Close it without your changes?</p>`, 'Discard my changes', true))) return;
+    state.prof = null;
+    renderProfiles();
+  }
+
+  // Each row: { key, name, note, now, control, diff, away, inProfile }. away: this PC does not have it, so nothing changes here.
+  function pfSections() {
+    const d = state.prof.draft, out = [];
+    const pick = (key, cur, choices, label, leave) => {
+      const list = choices.slice();
+      if (cur != null && !list.some(c => String(c[0]) === String(cur))) list.push([cur, 'Another value']);
+      return `<select data-pf="${esc(key)}" aria-label="${esc(label)}">${leave === false ? '' : `<option value="">${PF_LEAVE}</option>`}${list.map(([v, t]) => `<option value="${esc(v)}" ${cur != null && String(v) === String(cur) ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>`;
+    };
+    // The library items: its groups, then Folders and PATH.
+    const jobs = new Set(profileJobs(d).map(j => j.item.id));
+    const groups = new Map(), tail = { Folders: [], PATH: [] };
+    for (const it of state.config.items) {
+      const st = state.status[it.id], to = !d.items.includes(it.id) ? null : hasOff(it) && d.off.includes(it.id) ? 'off' : 'on';
+      const word = w => (hasOff(it) ? stateWord(it, w) : 'Applied');
+      const row = {
+        key: 'item:' + it.id, name: it.name, note: firstLine(it.notes),
+        now: !st ? 'Not checked' : !st.state ? STATUS[st.status] || st.status : isUnset(st) ? 'Not set' : stateWord(it, st.state),
+        control: pick('item:' + it.id, to, (hasOff(it) ? stateOrder(it) : ['on']).map(w => [w, word(w)]), it.name),
+        diff: jobs.has(it.id), inProfile: to !== null
+      };
+      const c = it.category || 'Uncategorized';
+      if (isFolderItem(it)) tail.Folders.push(row);
+      else if (isPathItem(it)) tail.PATH.push(row);
+      else { if (!groups.has(c)) groups.set(c, []); groups.get(c).push(row); }
+    }
+    const byName = (a, b) => a.name.localeCompare(b.name);
+    for (const c of Array.from(groups.keys()).sort(compareCategories)) out.push({ title: c, rows: groups.get(c).sort(byName) });
+    for (const c of Object.keys(tail)) if (tail[c].length) out.push({ title: c, rows: tail[c].sort(byName) });
+    if (state.pw) out.push(pfPower(d, pick));
+    if (state.br) out.push(pfBrowser(d, pick));
+    return out;
+  }
+
+  function pfPower(d, pick) {
+    const { read: r, base } = state.pw, v = d.power || {}, bat = r.caps.battery;
+    const { form, note } = pwFormFromValues(v);
+    const plan = d.power ? pwPlanOps(form, r) : { items: [], changed: new Set() };
+    const mode = v.standby || base.standby;
+    const has = key => !!(r.settings[key] && r.settings[key].exists);
+    const acts = (key, names) => { const c = pwWinChoices(r, key); return c.length ? c : names.map((t, i) => [i, t]); };
+    const buttons = key => [['standby', `Standby mode (${v.standby ? PW_MODE[mode] : 'as this PC has it'})`]].concat(acts(key, ['Do nothing', 'Sleep', 'Hibernate', 'Shut down', 'Turn off the display']));
+    const names = (r.powerMode && r.powerMode.names) || {};
+    const times = PW_TIMES.map(n => [n, pwTimeLabel(n)]);
+    const onOff = [['on', 'On'], ['off', 'Off']];
+    const plans = r.plans.map(x => [x.guid, x.name]);
+    if (v.plan && !plans.some(x => x[0] === v.plan.guid)) plans.push([v.plan.guid, v.plan.name || 'Another plan']);
+    // [key, name, choices, now (a list for wording), the PC has it]
+    const defs = [
+      ['standby', 'Standby mode', [['sleep', 'Sleep'], ['hibernate', 'Hibernate']], [['mixed', 'Mixed']]],
+      ['standbyAfter', 'Standby when idle', times],
+      ['screen', 'Screen turns off', times, null, has('VIDEOIDLE')],
+      ['disk', 'Hard disks turn off', times, null, has('DISKIDLE')],
+      ['powerButton', 'Power button', buttons('PBUTTONACTION'), [['standby', PW_MODE[base.standby]]], has('PBUTTONACTION')],
+      ['sleepButton', 'Sleep button', buttons('SBUTTONACTION'), [['standby', PW_MODE[base.standby]]], has('SBUTTONACTION')],
+      ['lid', 'Lid', buttons('LIDACTION'), [['standby', PW_MODE[base.standby]]], has('LIDACTION')],
+      ['menu', 'Power menu in Start', [['standby', 'Standby mode only'], ['both', 'Sleep and Hibernate']], [['standby', PW_MODE[base.standby] + ' only']]],
+      ['altF4', 'Alt+F4 window', [['standby', 'Hibernate'], ['windows', 'Windows default']]],
+      ['fastStartup', 'Fast Startup', onOff],
+      ['plan', 'Power plan', plans, null, !note],
+      ['powerMode', 'Power mode', Object.keys(names).map(g => [g, names[g]]), null, !!r.powerMode],
+      ['wakeTimers', 'Wake timers', acts('RTCWAKE', ['Disable', 'Enable', 'Important Wake Timers Only']), null, has('RTCWAKE')],
+      ['usb', 'USB selective suspend', acts('USBSUSPEND', ['Disabled', 'Enabled']), null, has('USBSUSPEND')],
+      ['unattended', 'Unattended sleep timeout', [['shown', 'Shown in Power Options'], ['hidden', 'Hidden']]],
+      ['lock', 'Lock these settings', onOff]
+    ];
+    const PAIRS = ['standbyAfter', 'screen', 'disk', 'powerMode', 'wakeTimers', 'usb'];
+    const rows = [];
+    for (const [k, name, choices, nowList, here] of defs) {
+      const away = here === false;
+      if (away && v[k] == null) continue;
+      const say = x => {
+        if (x == null) return 'Unknown';
+        if (choices === times) return pwTimeLabel(x);
+        const c = (nowList || []).concat(choices).find(y => String(y[0]) === String(x));
+        return c ? c[1] : 'Another value';
+      };
+      const b = k === 'lock' ? (base.lock ? 'on' : 'off') : base[k];
+      const now = away && k !== 'plan' ? 'Not on this PC' : !pwSplit(b) ? say(b) : !bat || b.ac === b.dc ? say(b.ac) : `Plugged in: ${say(b.ac)}\nOn battery: ${say(b.dc)}`;
+      let control;
+      if (PAIRS.includes(k) || (k !== 'plan' && pwSplit(v[k]))) {
+        const x = pwSplit(v[k]) ? v[k] : {}, dc = bat || x.dc != null;
+        const one = (s, t) => (dc ? `<label class="inline pfside"><span>${t}</span>` : '') + pick(`power:${k}.${s}`, x[s], choices, name + (dc ? ' ' + t.toLowerCase() : '')) + (dc ? '</label>' : '');
+        control = one('ac', 'Plugged in') + (dc ? one('dc', 'On battery') : '');
+      } else control = pick('power:' + k, v[k] == null ? null : k === 'lock' ? (v[k] ? 'on' : 'off') : k === 'plan' ? v.plan.guid : v[k], choices, name);
+      rows.push({ key: 'power:' + k, name, now, control, away, diff: !away && plan.changed.has(k), inProfile: v[k] != null,
+        note: k === 'lock' ? 'On: Windows policies that count for every power plan. Off: kept in the power plan.' : '' });
+    }
+    // Sleep follows Standby mode; it has no value of its own.
+    if (plan.changed.has('sleep')) rows.splice(1, 0, { key: 'power:sleep', name: 'Sleep', note: 'Follows Standby mode.', now: pwSplit(base.sleep) ? 'Blocked in part' : base.sleep === 'blocked' ? 'Blocked' : 'Allowed',
+      control: esc(form.sleep === 'blocked' ? 'Blocked' : 'Allowed'), diff: true, inProfile: true });
+    const notes = [];
+    if (note) notes.push(note);
+    if (!bat && ['standbyAfter', 'screen', 'disk', 'powerMode', 'wakeTimers', 'usb'].concat('powerButton', 'sleepButton', 'lid').some(k => pwSplit(v[k]) && v[k].dc != null)) notes.push('This PC has no battery, so it uses only the plugged-in values. The others stay in the profile for your other PCs.');
+    if (plan.items.length && !rows.some(x => x.diff)) notes.push('Every row matches, but Apply still has something to finish: ' + plan.items.map(x => x.name).join(', ') + '.');
+    return { title: 'Power', rows, notes, more: plan.items.length > 0 };
+  }
+
+  const BR_NAMES = { edge: 'Microsoft Edge', chrome: 'Google Chrome', firefox: 'Firefox' };
+  function pfBrowser(d, pick) {
+    const { read: r, base, init } = state.br, v = d.browser || {}, q = v.quiet || {};
+    const { form } = profileBrowserForm(d);
+    const marks = d.browser || typeof d.page === 'string' ? brPlanOps(form).marks : new Set();
+    const here = k => r.browsers.some(b => b.kind === k), nameOf = k => (r.browsers.find(b => b.kind === k) || { name: BR_NAMES[k] || 'None' }).name;
+    const kinds = Object.keys(BR_NAMES);
+    const rows = [{ key: 'browser:browser', name: 'Default browser', note: 'For web links and PDFs.', now: nameOf(init.browser),
+      control: pick('browser:browser', v.browser, kinds.map(k => [k, nameOf(k) + (here(k) ? '' : ' (not on this PC)')]), 'Default browser'),
+      diff: marks.has('browser'), away: !!v.browser && !here(v.browser), inProfile: !!v.browser }];
+    for (const k of kinds) {
+      if (!here(k) && typeof q[k] !== 'boolean') continue;
+      const name = `${nameOf(k)} asks to be the default`;
+      rows.push({ key: 'browser:quiet.' + k, name, now: !here(k) ? 'Not on this PC' : base.quiet[k] ? 'Off' : 'Allowed', away: !here(k),
+        control: pick('browser:quiet.' + k, typeof q[k] !== 'boolean' ? null : q[k] ? 'quiet' : 'asks', [['quiet', 'Off'], ['asks', 'Allowed']], name),
+        diff: marks.has('quiet.' + k), inProfile: typeof q[k] === 'boolean' });
+    }
+    const has = typeof d.page === 'string', own = 'Each browser\'s own';
+    const which = !has ? null : d.page || state.prof.pagePicked ? 'page' : 'own';
+    rows.push({ key: 'page', name: 'Start page', note: '%OneDrive% stands for the OneDrive folder of each PC.', now: base.page ? toOneDrive(base.page) : own, diff: marks.has('page'), inProfile: has,
+      control: pick('page', which, [['own', own], ['page', 'This page:']], 'Start page') +
+        (which === 'page' ? `<div class="row pfpage"><input id="pfPage" class="mono grow" spellcheck="false" aria-label="Address of the start page" placeholder="https://... or C:\\...\\start.html" value="${esc(d.page)}"><button id="pfBrowse" class="small">Browse...</button></div>` : '') });
+    return { title: 'Browser', rows };
+  }
+
+  // A choice in the table goes into the draft. '' = leave it as it is: the profile then says nothing about it.
+  function pfEdit(key, value) {
+    const s = state.prof, d = s.draft, at = key.indexOf(':'), kind = at < 0 ? key : key.slice(0, at), rest = key.slice(at + 1);
+    const [k, side] = kind === 'item' ? [rest] : rest.split('.');
+    s.touched.add(kind === 'power' ? 'power:' + k : key);
+    if (kind === 'item') {
+      d.items = d.items.filter(x => x !== rest); d.off = d.off.filter(x => x !== rest);
+      if (value) d.items.push(rest);
+      if (value === 'off') d.off.push(rest);
+    } else if (kind === 'page') {
+      s.pagePicked = value === 'page';
+      if (!value) delete d.page; else if (value === 'own') d.page = ''; else d.page = d.page || toOneDrive(state.br.base.page);
+    } else if (kind === 'browser') {
+      const v = d.browser = d.browser || {};
+      if (k === 'browser') { if (value) v.browser = value; else delete v.browser; }
+      else {
+        v.quiet = v.quiet || {};
+        if (value) v.quiet[side] = value === 'quiet'; else delete v.quiet[side];
+        if (!Object.keys(v.quiet).length) delete v.quiet;
+      }
+      if (!Object.keys(v).length) delete d.browser;
+    } else if (kind === 'power') {
+      const v = d.power = d.power || {}, was = v.standby;
+      const x = value === '' ? null : /^\d+$/.test(value) ? Number(value) : value;
+      if (side) {
+        const pair = Object.assign({ ac: null, dc: null }, v[k], { [side]: x });
+        // A button needs both sides; the others can leave one out.
+        const button = ['powerButton', 'sleepButton', 'lid'].includes(k);
+        if (button ? x == null : pair.ac == null && pair.dc == null) delete v[k]; else v[k] = pair;
+      } else if (x == null) delete v[k];
+      else if (k === 'lock') v.lock = x === 'on';
+      else if (k === 'plan') { const p = state.pw.read.plans.find(y => y.guid === x); if (p) v.plan = { guid: p.guid, name: p.name }; }
+      else v[k] = x;
+      if (k === 'standby' && x) {
+        for (const b of ['powerButton', 'sleepButton', 'lid']) if (v[b] != null) v[b] = pwFollow(v[b], was, x);
+        if (v.menu != null) v.menu = 'standby';
+        if (v.altF4 != null) v.altF4 = x === 'hibernate' ? 'standby' : 'windows';
+      }
+      if (!Object.keys(v).length) delete d.power;
+    }
+    renderProfile();
+  }
+
+  // The bar above the table. Kept apart from the rows, so typing an address does not redraw the field.
+  function pfBar(sections) {
+    const s = state.prof, all = sections.flatMap(x => x.rows), n = all.filter(x => x.diff).length, dirty = pfDirty();
+    $('#pfName').textContent = s.draft.name;
+    $('#pfAbout').textContent = [s.draft.description, profileParts(s.draft)].filter(Boolean).join(' \u00b7 ');
+    $('#pfCount').innerHTML = (n ? `<span class="st warn">Applying it changes ${plural(n, 'setting')} on ${esc(state.info.machine)}</span>` : `<span class="st ok">${esc(state.info.machine)} matches this profile</span>`) +
+      (dirty ? ' <span class="st warn">Your changes are not saved</span>' : '');
+    $('#pfApply').disabled = !n && !sections.some(x => x.more);
+    $('#pfSave').disabled = $('#pfReset').disabled = !dirty;
+    for (const [v, t] of [['diff', `What differs from this PC (${n})`], ['in', `Everything in the profile (${all.filter(x => x.inProfile).length})`], ['all', `All settings (${all.length})`]]) $(`#pfShow option[value=${v}]`).textContent = t;
+    $('#pfShow').value = s.show;
+  }
+
+  function renderProfile() {
+    const s = state.prof, saved = s && profileById(s.id);
+    if (!saved) state.prof = null;
+    $('#profHome').hidden = !!state.prof;
+    $('#profOpen').hidden = !state.prof;
+    if (!state.prof) return;
+    // The library changed (an import, a deleted setting): show the new version, unless you have changes of your own.
+    if (pfSig(saved) !== s.base && !pfDirty()) { s.draft = pfClone(saved); s.base = pfSig(saved); }
+    const sections = pfSections();
+    pfBar(sections);
+    const a = document.activeElement, focus = a && a.dataset && a.dataset.pf, top = $('main').scrollTop;
+    let h = '';
+    const gone = s.draft.items.filter(id => !itemById(id)).length;
+    if (gone) h += `<div class="banner warn"><div>${plural(gone, 'setting')} in this profile ${gone === 1 ? 'is' : 'are'} no longer in your library and ${gone === 1 ? 'is' : 'are'} left out.</div></div>`;
+    if (!state.pw && s.draft.power) h += '<div class="banner warn"><div>The power settings of this PC could not be read, so that part is not shown. It stays in the profile.</div></div>';
+    if (!state.br && (s.draft.browser || typeof s.draft.page === 'string')) h += '<div class="banner warn"><div>The browsers of this PC could not be read, so that part is not shown. It stays in the profile.</div></div>';
+    let shown = 0;
+    for (const sec of sections) {
+      const rows = sec.rows.filter(x => s.show === 'all' || s.touched.has(x.key) || (s.show === 'in' ? x.inProfile : x.diff));
+      if (!rows.length && !sec.more) continue;
+      shown += rows.length;
+      h += `<table class="items power pf"><colgroup><col class="c-pwname"><col class="c-pfnow"><col><col class="c-pwmark"></colgroup>
+        <thead><tr><th>${esc(sec.title)}</th><th>This PC now</th><th>In the profile</th><th></th></tr></thead><tbody>`;
+      for (const x of rows) {
+        h += `<tr class="item" data-row="${esc(x.key)}"><td class="name"><b>${esc(x.name)}</b>${x.note ? `<div class="notes">${esc(x.note)}</div>` : ''}</td><td class="pfnow">${esc(x.now)}</td><td>${x.control}</td>
+          <td>${x.away ? '<span class="pill none" title="This PC does not have it, so nothing changes here">Not used here</span>' : x.diff ? '<span class="pill other" title="Applying the profile changes this on this PC">Changes</span>' : x.inProfile ? '<span class="pill applied" title="This PC already has it">Same</span>' : ''}</td></tr>`;
+      }
+      if (sec.notes && sec.notes.length) h += `<tr><td colspan="4" class="notes">${sec.notes.map(esc).join('<br>')}</td></tr>`;
+      h += '</tbody></table>';
+    }
+    if (!shown) h += `<div class="empty">${s.show === 'diff' ? 'Nothing differs. Choose Everything in the profile above to see or change what it holds.' : 'Nothing here yet. Choose All settings above to add some.'}</div>`;
+    $('#pfRows').innerHTML = h;
+    $('main').scrollTop = top;
+    if (focus) { const e = $$('#pfRows [data-pf]').find(x => x.dataset.pf === focus); if (e) e.focus({ preventScroll: true }); }
+  }
+
+  // Put the draft into a profile of the library.
+  function pfStore(p) {
+    const d = pfClone(state.prof.draft), items = d.items.filter(id => itemById(id));
+    Object.assign(p, { items, off: d.off.filter(id => items.includes(id)) });
+    delete p.power; delete p.browser; delete p.page;
+    if (d.power) p.power = Transfer.cleanSetups([{ id: 'x', name: 'x', values: d.power }], randId)[0].values;
+    if (d.browser) p.browser = Transfer.cleanSetups([{ id: 'x', name: 'x', values: d.browser }], randId, 'browser')[0].values;
+    if (typeof d.page === 'string') p.page = toOneDrive(d.page.trim());
+    Object.assign(state.prof, { id: p.id, draft: pfClone(p), base: pfSig(p), pagePicked: false });
+  }
+  async function pfSave() {
+    const p = profileById(state.prof.id);
+    pfStore(p);
+    await saveConfig();
+    renderProfiles();
+    toast(`Saved "${p.name}". Nothing on this PC has changed.`);
+  }
+  async function pfSaveAs() {
+    const dlg = confirmDialog('Save as new profile', `<p>Keep what the table shows as another profile. <b>${esc(state.prof.draft.name)}</b> stays as it was saved.</p><label>Name<input id="pfAsName" maxlength="80" value="${esc((state.prof.draft.name + ' copy').slice(0, 80))}"></label>`, 'Save');
+    $('#pfAsName').select();
+    if (!(await dlg)) return;
+    const name = $('#pfAsName').value.trim().slice(0, 80);
+    if (!name) return;
+    if (state.config.profiles.some(x => x.name.toLowerCase() === name.toLowerCase())) { toast(`There is already a profile called "${name}".`, 'error'); return; }
+    const p = { id: newProfileId(), name, description: state.prof.draft.description || '' };
+    pfStore(p);
+    state.config.profiles.push(p);
+    await saveConfig();
+    renderProfiles();
+    toast(`Saved the profile "${name}". It is open now.`);
+  }
+
+  // The library items a profile would change on this PC: [{ item, to }].
+  function profileJobs(p) {
+    const jobs = [];
     for (const id of p.items) {
       const it = itemById(id);
       if (!it) continue;
       const to = hasOff(it) && p.off.includes(id) ? 'off' : 'on';
       const st = state.status[id];
       const already = st && (hasOff(it) && st.state ? st.state === to : to === 'on' && st.status === 'applied');
-      if (!already) out.jobs.push({ item: it, to });
+      if (!already) jobs.push({ item: it, to });
     }
+    return jobs;
+  }
+  // The Browser tab's values with the profile's on top: { form, note }.
+  function profileBrowserForm(p) {
+    const { form, note } = brFormFromValues(p.browser || {});
+    // Web links already open in that browser: nothing to change, even if this app does not keep it yet.
+    const r = state.br.read;
+    if (!state.br.base.browser && form.browser === brKindOf(r, r.current.http && r.current.http.progId)) form.browser = '';
+    if (typeof p.page === 'string') form.page = fromOneDrive(p.page);
+    return { form, note };
+  }
+
+  // Everything applying a profile would change on this PC: { jobs, pw, br, notes, pageWarn }.
+  async function profilePlan(p) {
+    const out = { jobs: profileJobs(p), pw: [], br: [], notes: [], pageWarn: '' };
     const gone = p.items.filter(id => !itemById(id)).length;
     if (gone) out.notes.push(`${plural(gone, 'setting')} in the profile ${gone === 1 ? 'is' : 'are'} no longer in your library and ${gone === 1 ? 'is' : 'are'} left out.`);
     if (p.power && state.pw) {
@@ -1522,19 +1808,15 @@
       out.pw = pwPlanOps(form, planRead).items;
     }
     if ((p.browser || typeof p.page === 'string') && state.br) {
-      const { form, note } = brFormFromValues(p.browser || {});
+      const { form, note } = profileBrowserForm(p);
       if (note) out.notes.push(note);
-      // Web links already open in that browser: nothing to change, even if this app does not keep it yet.
-      const r = state.br.read;
-      if (!state.br.base.browser && form.browser === brKindOf(r, r.current.http && r.current.http.progId)) form.browser = '';
       if (typeof p.page === 'string') {
-        const page = fromOneDrive(p.page);
+        const page = form.page;
         if (page.startsWith(ONEDRIVE_VAR)) out.pageWarn = `This PC has no OneDrive folder, so the start page ${p.page} cannot be found.`;
         else if (page && !isWebAddress(page)) {
           const c = await api('POST', '/api/browser/check', { page });
           if (!c.ok) out.pageWarn = c.message;
         }
-        form.page = page;
       }
       out.br = brPlanOps(form).items;
     }
@@ -1563,6 +1845,7 @@
       return 'Reminders to make a browser the default';
     };
     let body = `<p>Make <b>${esc(state.info.machine)}</b> match the profile <b>${esc(p.name)}</b>. Untick anything you want to leave as it is.</p>` +
+      (state.prof && p === state.prof.draft && pfDirty() ? '<p class="muted">This includes the changes you have not saved to the profile.</p>' : '') +
       section('Library, Folders and PATH', jobs.map(j => line('lib:' + j.item.id, esc(j.item.name) + (hasOff(j.item) ? `: <b>${esc(stateWord(j.item, j.to))}</b>` : ''), true))) +
       section('Power', pw.map(it => line('pw:' + it.id, esc(it.name), true, !admin))) +
       section('Browser', br.map(it => line('br:' + it.id, brName(it), !(it.id === 'brw-pages' && pageWarn), !admin) +
@@ -2147,6 +2430,11 @@
     box.innerHTML = h2;
   }
 
+  // A button or the lid when Standby mode goes from was to v.
+  function pwFollow(x, was, v) {
+    if (pwSplit(x)) return { ac: pwFollow(x.ac, was, v), dc: pwFollow(x.dc, was, v) };
+    return x === 'standby' || x === PW_ACTION[was] || x === PW_ACTION[v] ? 'standby' : x;
+  }
   // A change in the table. Standby mode decides what Sleep is.
   function pwEdit(el) {
     const f = state.pw.form, [k, side] = el.dataset.pw.split('.');
@@ -2158,8 +2446,7 @@
       f.sleep = v === 'hibernate' ? 'blocked' : 'allowed';
       // What did as Standby mode did before keeps doing so; a choice of its own (Shut down...) stays.
       const was = state.pw.base.standby;
-      const follow = x => (x === 'standby' || x === PW_ACTION[was] || x === PW_ACTION[v] ? 'standby' : x);
-      for (const b of ['powerButton', 'sleepButton', 'lid']) f[b] = pwSplit(f[b]) ? { ac: follow(f[b].ac), dc: follow(f[b].dc) } : follow(f[b]);
+      for (const b of ['powerButton', 'sleepButton', 'lid']) f[b] = pwFollow(f[b], was, v);
       f.menu = 'standby';
       f.altF4 = v === 'hibernate' ? 'standby' : 'windows';
     }
@@ -2719,8 +3006,8 @@
       text: 'Keep the Power table (or the Browser one) under a name such as Laptop, then pick it from the same list on your other PCs.' },
     { tab: 'profiles', sub: 'profiles', at: ['#btnSnapProfile'], title: 'Save this PC as a profile',
       text: 'When a PC is set up the way you like, keep all of it as a profile: the Library\'s settings, Folders, PATH, Power and Browser.' },
-    { tab: 'profiles', sub: 'profiles', at: ['#profList'], title: 'Apply a profile to a new PC',
-      text: 'Apply to this PC lists every change the profile would make, tab by tab. Untick what you want to leave as it is, and one Apply sets the rest.' },
+    { tab: 'profiles', sub: 'profiles', at: ['#profList'], title: 'Open or apply a profile',
+      text: 'Open shows a profile next to this PC and lets you change it. Apply to this PC lists every change the profile would make, tab by tab. Untick what you want to leave as it is, and one Apply sets the rest.' },
     { tab: 'profiles', sub: 'transfer', at: ['#sub-transfer .card*'], title: 'Export, Import and backups',
       text: 'Export saves your whole library to a file, to set up a new copy of the app; Import shows what is in a file before it changes anything. A copy of your library is also kept each day you change it.' },
     { tab: 'add', at: ['#tab-add .subtabs'], title: 'Add settings',
@@ -2734,6 +3021,8 @@
     if (tour.i >= 0) return;
     const a = $('.tabs button.active');
     tour.back = a ? a.dataset.tab : 'library';
+    tour.prof = state.prof;   // the steps show the list of profiles
+    state.prof = null;
     $('#tour').hidden = false;
     if (!state.config.settings.tourSeen) { state.config.settings.tourSeen = '1'; saveConfig(); }
     showTourStep(0);
@@ -2742,6 +3031,7 @@
     if (tour.i < 0) return;
     tour.i = -1;
     $('#tour').hidden = true;
+    state.prof = tour.prof;
     showTab(tour.back || 'library');
   }
   function tourAreas(step) {
@@ -3049,11 +3339,30 @@
     $('#btnSnapProfile').addEventListener('click', saveSnapshot);
     $('#profList').addEventListener('click', e => {
       const b = e.target.closest('button');
-      const p = b && profileById(b.dataset.pfapply || b.dataset.pfrename || b.dataset.pfdel);
+      const p = b && profileById(b.dataset.pfopen || b.dataset.pfapply || b.dataset.pfrename || b.dataset.pfdel);
       if (!p) return;
-      if (b.dataset.pfapply) applyProfile(p);
+      if (b.dataset.pfopen) openProfile(p);
+      else if (b.dataset.pfapply) applyProfile(p);
       else if (b.dataset.pfrename) renameProfile(p);
       else deleteProfile(p);
+    });
+    $('#pfBack').addEventListener('click', closeProfile);
+    $('#pfApply').addEventListener('click', () => applyProfile(state.prof.draft));
+    $('#pfSave').addEventListener('click', pfSave);
+    $('#pfSaveAs').addEventListener('click', pfSaveAs);
+    $('#pfReset').addEventListener('click', () => { const s = state.prof; s.draft = pfClone(profileById(s.id)); s.base = pfSig(s.draft); s.pagePicked = false; s.touched.clear(); renderProfile(); });
+    $('#pfShow').addEventListener('change', e => { state.prof.show = e.target.value; state.prof.touched.clear(); renderProfile(); });
+    $('#pfRows').addEventListener('change', e => { if (e.target.dataset.pf) pfEdit(e.target.dataset.pf, e.target.value); else if (e.target.id === 'pfPage') renderProfile(); });
+    $('#pfRows').addEventListener('input', e => {
+      if (e.target.id !== 'pfPage') return;
+      const s = state.prof;
+      s.draft.page = e.target.value; s.pagePicked = true; s.touched.add('page');
+      pfBar(pfSections());
+    });
+    $('#pfRows').addEventListener('click', async e => {
+      if (e.target.id !== 'pfBrowse') return;
+      const r = await busy('Choose the page in the Windows file picker...', () => api('POST', '/api/browser/browse'));
+      if (r && r.path && state.prof) { state.prof.draft.page = toOneDrive(r.path); state.prof.touched.add('page'); renderProfile(); }
     });
     $('#profResult').addEventListener('click', e => {
       const b = e.target.closest('button');
