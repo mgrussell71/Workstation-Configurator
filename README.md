@@ -119,7 +119,8 @@ not applied, it asks whether to keep them.
 - Items are named after the part of Windows they change, and most have **two states** in words that say what Windows does:
   *Fast Startup* is **On** or **Off**, *Task View button* **Shown** or **Hidden**, *Taskbar alignment* **Left** or **Center**. The switch on
   a row applies that state straight away. Each row also says what **Apply selected** would set.
-- **Status**: each row shows the state this PC had at the last scan, **Not set** (nothing is stored, so Windows uses its default) or **Custom** (something else). A tick means it is
+- **Status**: each row shows the state this PC had at the last scan, **Not set** (nothing is stored, so Windows uses its default) or what it has instead: **Partly On (1 of 2 values)** when
+  only some of its values are there, **Another value** when it is something else. Point at it to see which. A tick means it is
   already as Apply would set it. Items without a reverse show Applied / Partly applied / Not applied.
 - **Apply selected**: sets each selected item as its row says. **Reverse selected** sets them to their other state, usually the Windows
   default. The values they replace are saved first.

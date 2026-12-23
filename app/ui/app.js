@@ -405,14 +405,31 @@
   // Neither state, and nothing is written on this PC at all: Windows uses its default.
   const isUnset = st => st.state === 'custom' && st.ops.concat(st.offOps || []).every(o => o.status === 'missing' || o.status === 'match') && !st.ops.concat(st.offOps || []).some(o => o.current);
 
+  // Neither state, but something is stored: say what, as { word, why }. A state counts as partly there when this PC has a
+  // stored value that belongs to it and not to the other one; a value that is just absent proves nothing.
+  function customState(it, st) {
+    const sides = { on: [it.ops, st.ops || []], off: [it.offOps || [], st.offOps || []] };
+    if (sides.on[1].concat(sides.off[1]).some(o => o.status === 'error')) return { word: 'Could not be read', why: 'Part of this setting could not be read on this PC.' };
+    const proves = (w, other) => {
+      const theirs = new Set(sides[other][0].map(o => JSON.stringify(o)));
+      return sides[w][0].some((o, i) => { const r = sides[w][1][i]; return r && r.status === 'match' && (r.current || o.action === 'createKey') && !theirs.has(JSON.stringify(o)); });
+    };
+    const on = proves('on', 'off'), off = proves('off', 'on');
+    if (on && off) return { word: 'Between ' + stateOrder(it).map(x => stateWord(it, x)).join(' and '), why: `Some of its values on this PC are those for ${stateWord(it, 'on')}, others those for ${stateWord(it, 'off')}.` };
+    if (!on && !off) return { word: isFolderItem(it) ? 'Another folder' : 'Another value', why: `What this PC has is neither ${stateWord(it, 'on')} nor ${stateWord(it, 'off')}.` };
+    const w = on ? 'on' : 'off', [ops, res] = sides[w], n = res.filter(r => r.status === 'match').length;
+    const rest = ops.filter((o, i) => res[i] && res[i].status !== 'match').map(o => opName(o.name) === '(Default)' ? firstLine(o.path) : o.name);
+    return { word: `Partly ${stateWord(it, w)} (${n} of ${ops.length} values)`, why: `This PC has ${n} of the ${ops.length} values for ${stateWord(it, w)}. Missing or different: ${rest.slice(0, 5).join(', ')}${rest.length > 5 ? ' and more' : ''}.` };
+  }
+
   function statusPill(it, st) {
     if (!st) return '<span class="pill none">Not checked</span>';
     if (st.state && isUnset(st)) return `<span class="pill other" title="${esc('Not set on this PC, so Windows uses its default' + (it.details && it.details.default ? ': ' + it.details.default : '.'))}">Not set</span>`;
     if (st.state) {
-      const word = stateWord(it, st.state);
+      const custom = st.state === 'custom' ? customState(it, st) : null, word = custom ? custom.word : stateWord(it, st.state);
       // The tick means: already as Apply would set it. It says nothing about the word itself.
       const want = wantedState(it), same = st.state === want;
-      const title = st.state === 'custom' ? `This PC has neither the values for ${stateWord(it, 'on')} nor those for ${stateWord(it, 'off')}`
+      const title = custom ? `${custom.why} Apply would set it to ${stateWord(it, want)}.`
         : `On this PC now: ${word}. ` + (same ? 'Apply would change nothing.' : `Apply would set it to ${stateWord(it, want)}.`);
       return `<span class="pill ${st.state === 'custom' ? 'partial' : same ? 'applied' : 'other'}" title="${esc(title)}">${esc(word)}</span>`;
     }
@@ -1540,9 +1557,10 @@
     for (const it of state.config.items) {
       const st = state.status[it.id], to = !d.items.includes(it.id) ? null : hasOff(it) && d.off.includes(it.id) ? 'off' : 'on';
       const word = w => (hasOff(it) ? stateWord(it, w) : 'Applied');
+      const custom = st && st.state === 'custom' && !isUnset(st) ? customState(it, st) : null;
       const row = {
         key: 'item:' + it.id, name: it.name, note: firstLine(it.notes),
-        now: !st ? 'Not checked' : !st.state ? STATUS[st.status] || st.status : isUnset(st) ? 'Not set' : stateWord(it, st.state),
+        now: !st ? 'Not checked' : !st.state ? STATUS[st.status] || st.status : isUnset(st) ? 'Not set' : custom ? custom.word : stateWord(it, st.state), why: custom ? custom.why : '',
         control: pick('item:' + it.id, to, (hasOff(it) ? stateOrder(it) : ['on']).map(w => [w, word(w)]), it.name),
         diff: jobs.has(it.id), inProfile: to !== null
       };
@@ -1728,7 +1746,7 @@
       h += `<table class="items power pf"><colgroup><col class="c-pwname"><col class="c-pfnow"><col><col class="c-pwmark"></colgroup>
         <thead><tr><th>${esc(sec.title)}</th><th>This PC now</th><th>In the profile</th><th></th></tr></thead><tbody>`;
       for (const x of rows) {
-        h += `<tr class="item" data-row="${esc(x.key)}"><td class="name"><b>${esc(x.name)}</b>${x.note ? `<div class="notes">${esc(x.note)}</div>` : ''}</td><td class="pfnow">${esc(x.now)}</td><td>${x.control}</td>
+        h += `<tr class="item" data-row="${esc(x.key)}"><td class="name"><b>${esc(x.name)}</b>${x.note ? `<div class="notes">${esc(x.note)}</div>` : ''}</td><td class="pfnow">${esc(x.now)}${x.why ? `<div class="notes">${esc(x.why)}</div>` : ''}</td><td>${x.control}</td>
           <td>${x.away ? '<span class="pill none" title="This PC does not have it, so nothing changes here">Not used here</span>' : x.diff ? '<span class="pill other" title="Applying the profile changes this on this PC">Changes</span>' : x.inProfile ? '<span class="pill applied" title="This PC already has it">Same</span>' : ''}</td></tr>`;
       }
       if (sec.notes && sec.notes.length) h += `<tr><td colspan="4" class="notes">${sec.notes.map(esc).join('<br>')}</td></tr>`;

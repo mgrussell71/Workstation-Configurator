@@ -185,6 +185,7 @@ table.ops td.path { word-break: break-all; }
 .pill::before, .st::before { display: inline-block; width: 1.35em; text-align: center; font-weight: 700; content: "\2013"; }
 .pill.applied, .st.ok { color: var(--ok); }
 .pill.applied::before, .st.ok::before { content: "\2713"; }
+.pill.partial { white-space: normal; }
 .pill.partial, .st.warn { color: var(--warn); }
 .pill.partial::before, .st.warn::before { content: "!"; }
 .pill.error, .pill.unsupported, .st.bad { color: var(--bad); }
