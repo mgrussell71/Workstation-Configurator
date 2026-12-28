@@ -278,23 +278,112 @@
     return rank(a) - rank(b) || a.localeCompare(b);
   }
   // The Library leaves out what has a tab of its own: PATH items, and the one item the Folders tab shows for each folder.
-  const libItems = () => { const own = new Set(FOLDERS.map(([k]) => folderItemFor(k))); return state.config.items.filter(i => i.type !== 'path' && !own.has(i)); };
+  // Items that change the same Windows value are one row (familyRows).
+  const libItems = () => {
+    const own = new Set(FOLDERS.map(([k]) => folderItemFor(k))), rows = familyRows();
+    return state.config.items.filter(i => i.type !== 'path' && !own.has(i)).map(i => rows.get(i.id) || i).filter((x, n, all) => all.indexOf(x) === n);
+  };
   const categories = () => Array.from(new Set(libItems().map(i => i.category || 'Uncategorized'))).sort(compareCategories);
 
-  // What an item's details can say, in the order shown. Anything left blank is not shown.
+  // ---- one Windows setting with more than two choices, kept as several two-state items ("icon, or box", "hidden, or box").
+  // They stay separate in the library file, because profiles, exports and undo data go by their ids; the page shows one row.
+  // values: what each item must set, in both states. order and def: the data of the first value.
+  const EXPLORER_ADV = 'hkcu\\software\\microsoft\\windows\\currentversion\\explorer\\advanced|';
+  const FAMILIES = [
+    { name: 'Search on the taskbar', notes: 'How search appears on the taskbar.', values: ['hkcu\\software\\microsoft\\windows\\currentversion\\search|searchboxtaskbarmode'], order: [0, 1, 3, 2], def: 2 },
+    { name: 'Combine taskbar buttons', notes: 'One button per app, or a labelled button for each window.', values: [EXPLORER_ADV + 'mmtaskbarglomlevel', EXPLORER_ADV + 'taskbarglomlevel'], order: [0, 1, 2], def: 0 }
+  ];
+  // An item somebody changed, so that it sets anything else, is a row of its own again.
+  const familyOf = it => {
+    if (!hasOff(it)) return null;
+    const sets = ops => (ops.every(o => o.action === 'set') ? ops.map(o => `${o.path}|${o.name}`.toLowerCase()).sort().join('\n') : '');
+    const on = sets(it.ops);
+    return (on && on === sets(it.offOps) && FAMILIES.find(f => f.values.join('\n') === on)) || null;
+  };
+  // Map of item id -> row. A row: { id, family, items, choices: [{ key, word, text, def, ops, pairs: [{ item, to }] }], name, notes, category, requires }.
+  function familyRows() {
+    const found = new Map();
+    for (const it of state.config.items) {
+      const f = familyOf(it);
+      if (!f) continue;
+      const k = FAMILIES.indexOf(f) + '|' + (it.category || '');
+      if (!found.has(k)) found.set(k, { id: it.id, family: f, items: [], choices: [], name: f.name, notes: f.notes, category: it.category, requires: 'none' });
+      found.get(k).items.push(it);
+    }
+    const out = new Map();
+    for (const row of found.values()) {
+      if (row.items.length < 2) continue;
+      for (const it of row.items) {
+        if ((it.requires || 'none') !== 'none') row.requires = it.requires;
+        for (const to of ['on', 'off']) {
+          const ops = opsFor(it, to), first = ops.find(o => `${o.path}|${o.name}`.toLowerCase() === row.family.values[row.family.values.length - 1]);
+          const key = ops.map(o => `${o.name}=${o.data}`.toLowerCase()).sort().join(';');
+          let c = row.choices.find(x => x.key === key);
+          if (!c) row.choices.push(c = { key, data: Number(first.data), word: stateWord(it, to), text: '', def: Number(first.data) === row.family.def, ops, pairs: [] });
+          c.pairs.push({ item: it, to });
+          const d = it.details || {}, more = to === 'on' ? (d.effects || '').replace(/\s*Changes the same setting as "[^"]*"[^.]*\.(\s*Use one or the other[^.]*\.)?/g, '').trim() : '';
+          if (!c.text) c.text = [d[to], more].filter(Boolean).join(' ');
+        }
+        out.set(it.id, row);
+      }
+      const at = c => { const i = row.family.order.indexOf(c.data); return i < 0 ? 99 : i; };
+      row.choices.sort((a, b) => at(a) - at(b));
+    }
+    return out;
+  }
+  const rowOf = id => familyRows().get(id);
+  const shownName = it => (rowOf(it.id) || it).name;
+  // What this PC has: { cur: a choice or null, word, why, unset, blind }, or null when it was not scanned.
+  function familyNow(row) {
+    const sides = row.choices.map(c => {
+      const p = c.pairs.find(x => state.status[x.item.id]), st = p && state.status[p.item.id];
+      return { word: c.word, ops: p ? opsFor(p.item, p.to) : [], res: !p ? [] : (p.to === 'on' ? st.ops : st.offOps) || [] };
+    });
+    if (!sides.some(x => x.res.length)) return null;
+    const cur = row.choices.find(c => c.pairs.some(p => (state.status[p.item.id] || {}).state === p.to)) || null;
+    if (cur) return { cur, word: cur.word, why: '' };
+    const all = sides.flatMap(x => x.res);
+    if (all.every(o => o.status === 'missing' || o.status === 'match') && !all.some(o => o.current)) return { cur, word: 'Not set', why: '', unset: true };
+    const o = otherState(sides);
+    return { cur, word: o.word, why: o.why, blind: o.word === UNREAD };
+  }
+  // The choice a profile holds. It can name several of the items; the last one counts, as when they are applied in turn.
+  function familyHeld(row, p) {
+    const id = p.items.filter(x => row.items.some(i => i.id === x)).pop();
+    return id ? row.choices.find(c => c.pairs.some(x => x.item.id === id && x.to === (p.off.includes(id) ? 'off' : 'on'))) : null;
+  }
+  // The result of an Apply or Undo. What the other items of the row said is old now, until the scan that follows.
+  function keepStatus(id, st) {
+    const row = rowOf(id);
+    if (row) for (const i of row.items) delete state.status[i.id];
+    state.status[id] = st;
+  }
+
+  // What an item's details can say, as the editor lists it.
   const DETAIL_FIELDS = [['does', 'What it does'], ['on', 'On'], ['off', 'Off'], ['default', 'Windows default'], ['works', 'Works on'], ['effects', 'Good to know']];
-  const NEEDS = { none: 'Nothing. It takes effect straight away, or the next time the app or window opens.', explorer: 'Restart Explorer', signout: 'Sign out and back in', reboot: 'Restart the PC' };
+  const NEEDS = { none: 'Takes effect straight away, or when the app next opens', explorer: 'Needs an Explorer restart', signout: 'Needs you to sign out and back in', reboot: 'Needs a restart of the PC' };
   // Machine-wide keys need admin rights, and so do per-user policies: Windows lets users read those but not change them.
   const isMachineWide = o => /^HK(LM|CR|U\\|CC)/i.test(o.path || '') || (isPath(o) && o.scope === 'machine') || isHib(o);
   const needsAdmin = ops => ops.some(o => isMachineWide(o) || /^HKCU\\Software\\(Policies|Microsoft\\Windows\\CurrentVersion\\Policies)(\\|$)/i.test(o.path || ''));
+  // Is most of a text already said by the others?
+  function saysLittle(text, others) {
+    const words = t => new Set(String(t || '').toLowerCase().match(/[a-z]{4,}/g) || []);
+    const mine = Array.from(words(text)), theirs = words(others.join(' '));
+    return mine.length > 0 && mine.filter(w => theirs.has(w)).length / mine.length >= 0.75;
+  }
+  // One line per state, then only what those do not say already.
   function detailsHtml(it) {
-    const d = it.details || {};
-    const isState = k => k === 'on' || k === 'off', order = hasOff(it) ? stateOrder(it) : ['on'];
-    const rows = DETAIL_FIELDS.map(f => (isState(f[0]) ? [order[f[0] === 'on' ? 0 : 1]] : f)).filter(([k]) => d[k])
-      .map(([k, label]) => [isState(k) ? (hasOff(it) ? stateWord(it, k) : 'Result') : label, d[k]]);
-    rows.push(['After applying', NEEDS[it.requires || 'none'] || it.requires]);
-    rows.push(['Admin rights', needsAdmin(allOps(it)) ? 'Needed' : 'Not needed']);
-    return '<dl class="details">' + rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('') + '</dl>';
+    const d = it.details || {}, plain = t => String(t || '').toLowerCase().replace(/[.\s]+$/, '').trim();
+    const states = it.choices || (hasOff(it) ? stateOrder(it) : ['on']).map(w => ({ word: hasOff(it) ? stateWord(it, w) : 'Result', text: d[w] || '',
+      def: hasOff(it) && !!d.default && [plain(stateWord(it, w)), plain(d[w])].includes(plain(d.default)) }));
+    const rows = [];
+    if (d.does && !saysLittle(d.does, [it.name, it.notes].concat(states.map(x => x.text)))) rows.push(['What it does', esc(d.does)]);
+    for (const x of states) if (x.text || x.def) rows.push([x.word, esc(x.text) + (x.def ? ' <span class="muted">(Windows default)</span>' : '')]);
+    if (d.default && !states.some(x => x.def)) rows.push(['Windows default', esc(d.default)]);
+    if (d.effects) rows.push(['Good to know', esc(d.effects)]);
+    const items = it.items || [it], works = Array.from(new Set(items.map(i => ((i.details || {}).works || '').trim().replace(/\.$/, '')).filter(Boolean)));
+    const facts = works.map(w => 'Works on ' + w).concat(NEEDS[it.requires || 'none'] || it.requires, items.some(i => needsAdmin(allOps(i))) ? 'Needs administrator rights' : 'No administrator rights needed');
+    return '<dl class="details">' + rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${v}</dd>`).join('') + `</dl><p class="muted small">${facts.map(esc).join(' &middot; ')}</p>`;
   }
   const profileById = id => state.config.profiles.find(p => p.id === id);
   const itemById = id => state.config.items.find(i => i.id === id);
@@ -405,18 +494,19 @@
   // stored value that belongs to it and not to the other one; a value that is just absent proves nothing.
   const UNREAD = 'Could not be read';
   function customState(it, st) {
-    const sides = { on: [it.ops, st.ops || []], off: [it.offOps || [], st.offOps || []] };
-    if (sides.on[1].concat(sides.off[1]).some(o => o.status === 'error')) return { word: UNREAD, why: 'Part of this setting could not be read on this PC.' };
-    const proves = (w, other) => {
-      const theirs = new Set(sides[other][0].map(o => JSON.stringify(o)));
-      return sides[w][0].some((o, i) => { const r = sides[w][1][i]; return r && r.status === 'match' && (r.current || o.action === 'createKey') && !theirs.has(JSON.stringify(o)); });
-    };
-    const on = proves('on', 'off'), off = proves('off', 'on');
-    if (on && off) return { word: 'Between ' + stateOrder(it).map(x => stateWord(it, x)).join(' and '), why: `Some of its values on this PC are those for ${stateWord(it, 'on')}, others those for ${stateWord(it, 'off')}.` };
-    if (!on && !off) return { word: isFolderItem(it) ? 'Another folder' : 'Another value', why: `What this PC has is neither ${stateWord(it, 'on')} nor ${stateWord(it, 'off')}.` };
-    const w = on ? 'on' : 'off', [ops, res] = sides[w], n = res.filter(r => r.status === 'match').length;
+    return otherState(stateOrder(it).map(w => ({ word: stateWord(it, w), ops: opsFor(it, w), res: (w === 'on' ? st.ops : st.offOps) || [] })), isFolderItem(it));
+  }
+  // sides: the states it could have, as { word, ops, res: what the scan found for each of the ops }.
+  function otherState(sides, folder) {
+    if (sides.some(x => x.res.some(o => o.status === 'error'))) return { word: UNREAD, why: 'Part of this setting could not be read on this PC.' };
+    const sigs = sides.map(x => new Set(x.ops.map(o => JSON.stringify(o))));
+    const hits = sides.filter((x, n) => x.ops.some((o, i) => { const r = x.res[i]; return r && r.status === 'match' && (r.current || o.action === 'createKey') && !sigs.some((y, m) => m !== n && y.has(JSON.stringify(o))); }));
+    const words = sides.map(x => x.word), or = words.slice(0, -1).join(', ') + ' or ' + words[words.length - 1];
+    if (hits.length > 1) return { word: 'Between ' + hits.map(x => x.word).join(' and '), why: `Some of its values on this PC are those for ${hits.map(x => x.word).join(', others those for ')}.` };
+    if (!hits.length) return { word: folder ? 'Another folder' : 'Another value', why: `What this PC has is ${words.length === 2 ? `neither ${words[0]} nor ${words[1]}` : 'not ' + or}.` };
+    const { word, ops, res } = hits[0], n = res.filter(r => r.status === 'match').length;
     const rest = ops.filter((o, i) => res[i] && res[i].status !== 'match').map(o => opName(o.name) === '(Default)' ? firstLine(o.path) : o.name);
-    return { word: `Partly ${stateWord(it, w)} (${n} of ${ops.length} values)`, why: `This PC has ${n} of the ${ops.length} values for ${stateWord(it, w)}. Missing or different: ${rest.slice(0, 5).join(', ')}${rest.length > 5 ? ' and more' : ''}.` };
+    return { word: `Partly ${word} (${n} of ${ops.length} values)`, why: `This PC has ${n} of the ${ops.length} values for ${word}. Missing or different: ${rest.slice(0, 5).join(', ')}${rest.length > 5 ? ' and more' : ''}.` };
   }
 
   function statusPill(it, st) {
@@ -437,6 +527,21 @@
     const cur = st && st.state;
     return `<span class="seg" role="group" aria-label="${esc(it.name)}">` +
       stateOrder(it).map(w => `<button class="${cur === w ? 'cur' : ''}" aria-pressed="${cur === w}" data-turn="${w}" data-id="${esc(it.id)}" title="${cur === w ? 'This is how this PC is set now' : `Set ${esc(it.name)} to ${esc(stateWord(it, w))} on this PC now`}">${esc(stateWord(it, w))}</button>`).join('') + '</span>';
+  }
+
+  function familyPill(row) {
+    const now = familyNow(row);
+    if (!now) return '<span class="pill none">Not checked</span>';
+    const def = row.choices.find(c => c.def);
+    const title = now.unset ? `Not set on this PC, so Windows uses its default${def ? ': ' + def.word : ''}.` : now.why || `On this PC now: ${now.word}.`;
+    return `<span class="pill ${now.cur || now.unset ? 'other' : 'partial'}" title="${esc(title)}">${esc(now.word)}</span>`;
+  }
+  function familyToggle(row) {
+    const now = familyNow(row);
+    return `<span class="seg" role="group" aria-label="${esc(row.name)}">` + row.choices.map(c => {
+      const on = !!now && now.cur === c, p = c.pairs[0];
+      return `<button class="${on ? 'cur' : ''}" aria-pressed="${on}" data-turn="${p.to}" data-id="${esc(p.item.id)}" title="${on ? 'This is how this PC is set now' : `Set ${esc(row.name)} to ${esc(c.word)} on this PC now`}">${esc(c.word)}</button>`;
+    }).join('') + '</span>';
   }
 
   function itemSig(it) {
@@ -584,7 +689,7 @@
   }
 
   function showTab(name) {
-    $$('.tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
+    $$('.tabs button[data-tab]').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
     $$('.tab').forEach(s => s.classList.toggle('active', s.id === 'tab-' + name));
     if (name === 'library') renderLibrary();
     if (name === 'profiles') {
@@ -614,7 +719,7 @@
     if (state.category) items = items.filter(i => (i.category || 'Uncategorized') === state.category);
     const q = state.search.trim().toLowerCase();
     if (q) {
-      items = items.filter(i => [i.name, i.category, i.notes].concat(Object.values(i.details || {}), (i.ops || []).map(o => isPath(o) ? scopeLabel(o.scope) + ' ' + o.dir : isFolder(o) ? folderLabel(o.folder) + ' ' + o.path : isHib(o) ? 'powercfg' : isPower(o) ? powerName(o) + ' ' + o.subgroup + ' ' + o.setting : o.path + ' ' + (o.name || ''))).join(' ').toLowerCase().includes(q));
+      items = items.filter(x => (x.items || [x]).some(i => [x.name, x.notes, i.name, i.category, i.notes].concat(Object.values(i.details || {}), (i.ops || []).map(o => isPath(o) ? scopeLabel(o.scope) + ' ' + o.dir : isFolder(o) ? folderLabel(o.folder) + ' ' + o.path : isHib(o) ? 'powercfg' : isPower(o) ? powerName(o) + ' ' + o.subgroup + ' ' + o.setting : o.path + ' ' + (o.name || ''))).join(' ').toLowerCase().includes(q)));
     }
     return items;
   }
@@ -651,17 +756,41 @@
     updateSummary();
   }
 
+  // The row of a setting whose choices are several items (familyRows).
+  function familyRowHtml(row) {
+    const open = state.expanded.has(row.id);
+    let detail = '';
+    if (open) {
+      detail = detailsHtml(row);
+      if (row.items.some(i => state.undoIds.has(i.id))) detail += undoLine(row.id);
+      detail += '<details class="regvals"><summary>Exact registry values</summary>' + row.choices.map(c => {
+        const p = c.pairs[0], st = state.status[p.item.id], res = st && (p.to === 'on' ? st.ops : st.offOps);
+        const own = c.pairs.length === 1 ? ` <button class="small" data-edit="${esc(p.item.id)}" title="Edit the item of your library behind this choice">Edit</button>` : '';
+        return `<h4 class="opshead">${esc(c.word)}${own}</h4>` + opsTableHtml(c.ops, res ? { ops: res } : null);
+      }).join('') + `<p class="muted small">Your library keeps this row as ${row.items.length} items, one for each choice besides ${esc((row.choices.find(c => c.pairs.length > 1) || row.choices[0]).word)}. An item you edit to set something else gets a row of its own.</p></details>`;
+    }
+    return `<tr class="item" data-id="${esc(row.id)}">
+      <td class="name"><button class="link" data-toggle="${esc(row.id)}">${open ? '&#9662;' : '&#9656;'} ${esc(row.name)}</button><div class="notes">${esc(row.notes)}</div></td>
+      <td class="meta">${row.requires !== 'none' ? `<span class="tag">${esc(REQUIRES[row.requires] || row.requires)}</span>` : ''}</td>
+      <td>${familyPill(row)}</td>
+      <td class="actions wrap">${familyToggle(row)} <button class="small" data-editrow="${esc(row.id)}" title="Show the choices and their values, each with its own Edit">Edit</button><button class="small ghost danger" data-del="${esc(row.id)}">Delete</button></td>
+    </tr>` + (open ? `<tr class="detail"><td colspan="4">${detail}</td></tr>` : '');
+  }
+  const undoButton = id => `<button class="small undo" data-undo="${esc(id)}" title="Put back what this PC had before the app first changed it">Undo</button>`;
+  const undoLine = id => `<p class="muted small">${undoButton(id)} puts back what this PC had before the app first changed it.</p>`;
+
   function itemRowHtml(it) {
+    if (it.choices) return familyRowHtml(it);
     const st = state.status[it.id];
     const open = state.expanded.has(it.id);
     const off = hasOff(it);
     // Two states: the other one is the way back, so Undo is only in the details, for a PC that had neither.
-    const undo = state.undoIds.has(it.id) ? `<button class="small undo" data-undo="${esc(it.id)}" title="Put back what this PC had before the app first changed it">Undo</button>` : '';
+    const undo = state.undoIds.has(it.id) ? undoButton(it.id) : '';
     let detail = '';
     if (open) {
       detail = it.notes && it.notes.includes('\n') ? `<div class="notes" style="white-space:pre-wrap;margin-bottom:6px">${esc(it.notes)}</div>` : '';
       detail += detailsHtml(it);
-      if (off && undo) detail += `<p class="muted small">${undo} puts back exactly what this PC had before the app first changed it, also when that was neither ${esc(stateWord(it, 'on'))} nor ${esc(stateWord(it, 'off'))}.</p>`;
+      if (off && undo) detail += undoLine(it.id);
       detail += `<details class="regvals"><summary>${it.ops.every(o => isFolder(o) || isPath(o)) ? 'Exact change' : it.ops.every(isHib) ? 'Exact change' : it.ops.every(isPower) ? 'Exact power settings' : 'Exact registry values'}</summary>`;
       if (off) {
         detail += stateOrder(it).map(w => `<h4 class="opshead">${esc(stateWord(it, w))}</h4>` + (w === 'on' ? opsTableHtml(it.ops, st) : opsTableHtml(it.offOps, st && st.offOps ? { ops: st.offOps } : null))).join('');
@@ -798,7 +927,7 @@
     const hklm = jobs.filter(j => opsOf(j).some(isMachineWide)).length;
     const power = jobs.filter(j => opsOf(j).some(isPower)).length;
     const dels = jobs.filter(j => opsOf(j).some(o => o.action === 'deleteKey'));
-    const nameOf = j => esc(j.item.name) + (hasOff(j.item) ? `: <b>${esc(stateWord(j.item, j.to))}</b>` : '');
+    const nameOf = j => esc(shownName(j.item)) + (hasOff(j.item) ? `: <b>${esc(stateWord(j.item, j.to))}</b>` : '');
     // Folders: always ask what to do with the files already in the old location.
     const folderJobs = jobs.filter(j => opsOf(j).some(isFolder));
     let plans = [];
@@ -827,7 +956,7 @@
     if (!r) return;
     const failed = [];
     for (const res of r.results) {
-      if (res.status) state.status[res.id] = res.status;
+      if (res.status) keepStatus(res.id, res.status);
       if (!res.ok) failed.push({ item: itemById(res.id), errors: res.errors });
     }
     await refreshUndo();
@@ -883,7 +1012,7 @@
     let h = '';
     if (failed.length) {
       h += `<div class="banner bad"><div><b>${failed.length} of ${total} item${total === 1 ? '' : 's'} had errors.</b><ul>` +
-        failed.map(f => `<li>${esc(f.item ? f.item.name : '?')}: ${f.errors.map(esc).join('; ')}</li>`).join('') + '</ul></div></div>';
+        failed.map(f => `<li>${esc(f.item ? shownName(f.item) : '?')}: ${f.errors.map(esc).join('; ')}</li>`).join('') + '</ul></div></div>';
     }
     if (ok) {
       let next = '';
@@ -899,34 +1028,38 @@
   }
 
   async function undoItem(it) {
-    const items = it && state.undoIds.has(it.id) ? [it] : [];
+    // The server lists the ids with the oldest saved value last, so of items that share a value the original one is what stays.
+    const row = it && rowOf(it.id), ids = !it ? [] : row ? row.items.map(i => i.id) : [it.id];
+    const items = Array.from(state.undoIds).filter(x => ids.includes(x)).map(itemById);
     if (!items.length) return;
-    const body = `<p>Put <b>${esc(it.name)}</b> on <b>${esc(state.info.machine)}</b> back to what it was before this app first changed it?</p>` +
+    const name = row ? row.name : it.name;
+    const body = `<p>Put <b>${esc(name)}</b> on <b>${esc(state.info.machine)}</b> back to what it was before this app first changed it?</p>` +
       (items.some(isFolderItem) ? '<p class="muted">Undo only changes where Windows points. Files that were moved stay in the new folder; to bring them back, turn the folder Off and choose Move.</p>' : '');
     if (!(await confirmDialog('Undo', body, 'Undo'))) return;
     const r = await busy('Restoring previous values...', () => api('POST', '/api/undo', { ids: items.map(i => i.id), items }));
     if (!r) return;
     const bad = r.results.filter(x => !x.ok);
-    for (const x of r.results) if (x.status) state.status[x.id] = x.status;
+    for (const x of r.results) if (x.status) keepStatus(x.id, x.status);
     await refreshUndo();
     scanPc(false);
     if (bad.length) toast('Some values could not be restored:\n' + bad.map(x => x.errors.join('; ')).join('\n'), 'error');
-    else toast(`Put back "${it.name}".`);
+    else toast(`Put back "${name}".`);
   }
 
   async function deleteItem(id) {
     const it = itemById(id);
     if (!it) return;
-    const inProfiles = state.config.profiles.filter(p => p.items.includes(id)).map(p => p.name);
-    const body = `<p>Delete <b>${esc(it.name)}</b> from the library?</p>` +
+    const row = rowOf(id), ids = row ? row.items.map(i => i.id) : [id];
+    const inProfiles = state.config.profiles.filter(p => p.items.some(x => ids.includes(x))).map(p => p.name);
+    const body = `<p>Delete <b>${esc(row ? row.name : it.name)}</b> from the library?${row ? ' All its choices go.' : ''}</p>` +
       (inProfiles.length ? `<p class="muted">It is also removed from: ${inProfiles.map(esc).join(', ')}.</p>` : '') +
       (isPathItem(it) && state.undoIds.has(id) ? '<p class="muted">Its folder stays in PATH on this PC. To take it out, turn the item Off first, or use Remove on the PATH tab.</p>' : '') +
       (isFolderItem(it) ? '<p class="muted">The folder stays where it is on this PC. To put it back in the user profile, turn it Off first.</p>' : '') +
       '<p class="muted">This does not change the registry on this PC. Undo data already saved on this PC is kept.</p>';
     if (!(await confirmDialog('Delete item', body, 'Delete', true))) return;
-    state.config.items = state.config.items.filter(i => i.id !== id);
-    for (const p of state.config.profiles) { p.items = p.items.filter(x => x !== id); p.off = p.off.filter(x => x !== id); }
-    delete state.status[id];
+    state.config.items = state.config.items.filter(i => !ids.includes(i.id));
+    for (const p of state.config.profiles) { p.items = p.items.filter(x => !ids.includes(x)); p.off = p.off.filter(x => !ids.includes(x)); }
+    for (const x of ids) delete state.status[x];
     await saveConfig();
     renderLibrary();
     if ($('#tab-folders').classList.contains('active')) renderFolders();
@@ -1409,7 +1542,8 @@
   function profileParts(p) {
     const items = p.items.map(itemById).filter(Boolean);
     const n = t => items.filter(i => i.type === t).length;
-    const lib = items.length - n('folder') - n('path');
+    const rows = familyRows();
+    const lib = new Set(items.filter(i => i.type !== 'folder' && i.type !== 'path').map(i => rows.get(i.id) || i)).size;
     return [lib && plural(lib, 'Library setting'), n('folder') && plural(n('folder'), 'folder'), n('path') && plural(n('path'), 'PATH folder'),
       p.power && 'Power', p.browser && 'Browser', p.page && 'start page'].filter(Boolean).join(' \u00b7 ') || 'Nothing';
   }
@@ -1527,8 +1661,18 @@
     };
     // The library items: its groups, then Folders and PATH.
     const jobs = new Set(profileJobs(d).map(j => j.item.id));
-    const groups = new Map(), tail = { Folders: [], PATH: [] };
+    const groups = new Map(), tail = { Folders: [], PATH: [] }, rows = familyRows();
+    const add = (c, row) => { if (!groups.has(c)) groups.set(c, []); groups.get(c).push(row); };
     for (const it of state.config.items) {
+      const fam = rows.get(it.id);
+      if (fam) {
+        if (fam.id !== it.id) continue;
+        const now = familyNow(fam), held = familyHeld(fam, d);
+        add(fam.category || 'Uncategorized', { key: 'item:' + fam.id, name: fam.name, note: fam.notes, now: now ? now.word : 'Not checked', why: now ? now.why : '',
+          control: pick('item:' + fam.id, held ? held.key : null, fam.choices.map(c => [c.key, c.word]), fam.name),
+          diff: fam.items.some(i => jobs.has(i.id)), unread: !now || !!now.blind, inProfile: !!held });
+        continue;
+      }
       const st = state.status[it.id], to = !d.items.includes(it.id) ? null : hasOff(it) && d.off.includes(it.id) ? 'off' : 'on';
       const word = w => (hasOff(it) ? stateWord(it, w) : 'Applied');
       const custom = st && st.state === 'custom' && !isUnset(st) ? customState(it, st) : null;
@@ -1541,7 +1685,7 @@
       const c = it.category || 'Uncategorized';
       if (isFolderItem(it)) tail.Folders.push(row);
       else if (isPathItem(it)) tail.PATH.push(row);
-      else { if (!groups.has(c)) groups.set(c, []); groups.get(c).push(row); }
+      else add(c, row);
     }
     const byName = (a, b) => a.name.localeCompare(b.name);
     for (const c of Array.from(groups.keys()).sort(compareCategories)) out.push({ title: c, rows: groups.get(c).sort(byName) });
@@ -1658,9 +1802,11 @@
     const [k, side] = kind === 'item' ? [rest] : rest.split('.');
     s.touched.add(kind === 'power' ? 'power:' + k : key);
     if (kind === 'item') {
-      d.items = d.items.filter(x => x !== rest); d.off = d.off.filter(x => x !== rest);
-      if (value) d.items.push(rest);
-      if (value === 'off') d.off.push(rest);
+      const row = rowOf(rest), ids = row ? row.items.map(i => i.id) : [rest];
+      d.items = d.items.filter(x => !ids.includes(x)); d.off = d.off.filter(x => !ids.includes(x));
+      // All the items that have this choice, as Save this PC as a profile does.
+      const c = row && row.choices.find(x => x.key === value);
+      for (const x of row ? (c ? c.pairs : []) : value ? [{ item: { id: rest }, to: value }] : []) { d.items.push(x.item.id); if (x.to === 'off') d.off.push(x.item.id); }
     } else if (kind === 'page') {
       s.pagePicked = value === 'page';
       delete d.pageIn;
@@ -1806,10 +1952,17 @@
 
   // The library items a profile would change on this PC: [{ item, to }].
   function profileJobs(p) {
-    const jobs = [];
+    const jobs = [], rows = familyRows(), done = new Set();
     for (const id of p.items) {
       const it = itemById(id);
       if (!it) continue;
+      const row = rows.get(id);
+      if (row) {   // one change, however many of its items the profile names
+        const c = familyHeld(row, p), now = familyNow(row);
+        if (!done.has(row) && c && !(now && now.cur === c)) jobs.push({ item: c.pairs[0].item, to: c.pairs[0].to });
+        done.add(row);
+        continue;
+      }
       const to = hasOff(it) && p.off.includes(id) ? 'off' : 'on';
       const st = state.status[id];
       const already = st && (hasOff(it) && st.state ? st.state === to : to === 'on' && st.status === 'applied');
@@ -1831,7 +1984,7 @@
   function pfPart(key) {
     const d = state.prof.draft, at = key.indexOf(':'), kind = key.slice(0, at), rest = key.slice(at + 1);
     const p = { id: d.id, name: d.name, items: [], off: [] };
-    if (kind === 'item') { p.items = [rest]; if (d.off.includes(rest)) p.off = [rest]; }
+    if (kind === 'item') { const row = rowOf(rest), mine = x => (row ? row.items.some(i => i.id === x) : x === rest); p.items = d.items.filter(mine); p.off = d.off.filter(mine); }
     else if (kind === 'power') { const k = rest === 'sleep' ? 'standby' : rest; p.power = { [k]: pfClone(d.power[k]) }; }
     else if (rest === 'browser') p.browser = { browser: d.browser.browser };
     else if (rest.startsWith('quiet.')) { const k = rest.slice(6); p.browser = { quiet: { [k]: d.browser.quiet[k] } }; }
@@ -1920,7 +2073,7 @@
     let body = (one ? `<p>Set only <b>${esc(one.name)}</b> on <b>${esc(state.info.machine)}</b>, as the profile <b>${esc(p.name)}</b> has it.</p>`
       : `<p>Make <b>${esc(state.info.machine)}</b> match the profile <b>${esc(p.name)}</b>. Untick anything you want to leave as it is.</p>`) +
       (state.prof && p === state.prof.draft && pfDirty() ? '<p class="muted">This includes the changes you have not saved to the profile.</p>' : '') +
-      section('Library, Folders and PATH', jobs.map(j => line('lib:' + j.item.id, esc(j.item.name) + (hasOff(j.item) ? `: <b>${esc(stateWord(j.item, j.to))}</b>` : ''), true))) +
+      section('Library, Folders and PATH', jobs.map(j => line('lib:' + j.item.id, esc(shownName(j.item)) + (hasOff(j.item) ? `: <b>${esc(stateWord(j.item, j.to))}</b>` : ''), true))) +
       section('Power', pw.map(it => line('pw:' + it.id, esc(it.name), true, !admin))) +
       section('Browser', br.map(it => line('br:' + it.id, brName(it), !(it.id === 'brw-pages' && pageWarn), !admin) +
         (it.id === 'brw-pages' && pageWarn ? `<div class="notes st warn">${esc(pageWarn)} It is left out unless you tick it.</div>` : '')));
@@ -1945,11 +2098,11 @@
     const r = await busy(`Applying "${p.name}"...`, () => api('POST', '/api/apply', { items }));
     if (!r) return;
     const failed = r.results.filter(x => !x.ok);
-    for (const x of r.results) if (x.status) state.status[x.id] = x.status;
+    for (const x of r.results) if (x.status) keepStatus(x.id, x.status);
     await refreshUndo();
     if (one && state.prof) state.prof.touched.add(one.key);   // stays in the list, so you see it match
     await scanPc(false);
-    const names = Object.fromEntries(items.map(i => [i.id, i.name]));
+    const names = Object.fromEntries(items.map(i => [i.id, shownName(i)]));
     const next = { explorer: 'Restart Explorer (or sign out) for some changes to show.', signout: 'Sign out and back in for some changes to take effect.', reboot: 'Restart the PC so every change counts.' }[r.requires] || '';
     $('#profResult').innerHTML = (failed.length ? `<div class="banner bad"><div><b>${failed.length} of ${items.length} parts had errors.</b><ul>${failed.map(x => `<li>${esc(names[x.id] || x.id)}: ${x.errors.map(esc).join('; ')}</li>`).join('')}</ul></div></div>` : '') +
       (items.length > failed.length ? `<div class="banner ok"><div>Applied ${one ? `"${esc(one.name)}"` : `${plural(items.length - failed.length, 'part')} of "${esc(p.name)}"`}. ${esc(next)}${r.requires === 'explorer' ? ' <button class="small" data-explorer>Restart Explorer now</button>' : ''}</div><span class="spacer"></span><button class="link" data-pflog="${esc(r.log)}">view log</button><button class="link" data-pfclose>dismiss</button></div>` : '');
@@ -3281,7 +3434,7 @@
 
   // ------------------------------------------------------------------ events
   function bind() {
-    $$('.tabs button').forEach(b => b.addEventListener('click', () => showTab(b.dataset.tab)));
+    $$('.tabs button[data-tab]').forEach(b => b.addEventListener('click', () => showTab(b.dataset.tab)));
     $$('.subtabs button').forEach(b => b.addEventListener('click', () => showSub(b.dataset.sub)));
 
     $('#btnSettings').addEventListener('click', openSettings);
@@ -3325,6 +3478,11 @@
       } else if (b.dataset.edit) {
         const it = itemById(b.dataset.edit);
         if (isFolderItem(it)) showTab('folders'); else if (isPathItem(it)) showTab('path'); else openEditor(it, false);
+      } else if (b.dataset.editrow) {
+        state.expanded.add(b.dataset.editrow);
+        renderLibrary();
+        const box = $(`#libList tr.item[data-id="${CSS.escape(b.dataset.editrow)}"] + tr.detail details.regvals`);
+        if (box) { box.open = true; box.scrollIntoView({ block: 'nearest' }); }
       } else if (b.dataset.del) {
         deleteItem(b.dataset.del);
       } else if (b.dataset.turn) {

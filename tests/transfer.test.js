@@ -81,6 +81,15 @@ t('starter: no name says the opposite of its state, and words fit on a button', 
   }
   for (const p of s.profiles) assert.ok(p.items.every(x => s.items.some(i => i.id === x)), p.name);
 });
+t('starter: the items behind one row set the same values and share the state they go back to', () => {
+  const s = JSON.parse(fs.readFileSync(path.join(__dirname, '../config/starter.json'), 'utf8').replace(/^\uFEFF/, ''));
+  for (const [name, n] of [['Search on the taskbar: ', 3], ['Combine taskbar buttons: ', 2]]) {
+    const mine = s.items.filter(i => i.name.startsWith(name));
+    assert.strictEqual(mine.length, n, name);
+    assert.strictEqual(new Set(mine.map(i => JSON.stringify([i.offOps, i.labels.off, i.category]))).size, 1, name);
+    assert.strictEqual(new Set(mine.map(i => JSON.stringify(i.ops.map(o => o.data)))).size, n, name);
+  }
+});
 t('a plain config.json can be read', () => assert.strictEqual(T.read('\uFEFF' + JSON.stringify(src), newId).config.items.length, 4));
 t('export does not change the library', () => {
   const before = JSON.stringify(src);

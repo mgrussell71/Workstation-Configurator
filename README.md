@@ -113,12 +113,14 @@ or Undo, never by itself otherwise, so a change made in Windows Settings shows a
 not applied, it asks whether to keep them.
 
 **Library**: every saved setting ("item"), in groups such as *Taskbar* and *File Explorer: view*.
-- Click an item to open its **details**: what it does, what each state means, the Windows default, the versions it
-  works on, things to know, and whether it needs a restart or administrator rights. The exact registry values are
-  in a second drop-down below.
+- Click an item to open its **details**: one line per state, with the Windows default marked, things to know, the versions it
+  works on, and whether it needs a restart or administrator rights. The exact registry values are in a second drop-down below.
 - Items are named after the part of Windows they change, and most have **two states** in words that say what Windows does:
   *Fast Startup* is **On** or **Off**, *Task View button* **Shown** or **Hidden**, *Taskbar alignment* **Left** or **Center**. The switch on
   a row applies that state straight away, after saving the values it replaces. An item without a reverse has an **Apply** button instead.
+- A Windows setting with more choices is one row with a button for each: *Search on the taskbar* (Hidden, Icon, Icon and label,
+  Search box) and *Combine taskbar buttons* (Always, When full, Never). The library file keeps such a row as several two-state
+  items, so older profiles, exports and undo data go on working. **Edit** on the row shows them.
 - **Status**: each row shows the state this PC had at the last scan, **Not set** (nothing is stored, so Windows uses its default) or what it has instead: **Partly On (1 of 2 values)** when
   only some of its values are there, **Another value** when it is something else. Point at it to see which.
   Items without a reverse show Applied / Partly applied / Not applied.

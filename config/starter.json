@@ -2000,6 +2000,44 @@
       }
     },
     {
+      "id": "itm-7c0e51b2d4",
+      "type": "registry",
+      "name": "Search on the taskbar: icon and label, or box",
+      "category": "Taskbar",
+      "requires": "none",
+      "notes": "A button with the word Search, or the wide box.",
+      "ops": [
+        {
+          "action": "set",
+          "path": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Search",
+          "name": "SearchboxTaskbarMode",
+          "kind": "DWord",
+          "data": 3
+        }
+      ],
+      "offOps": [
+        {
+          "action": "set",
+          "path": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Search",
+          "name": "SearchboxTaskbarMode",
+          "kind": "DWord",
+          "data": 2
+        }
+      ],
+      "details": {
+        "does": "Keeps search on the taskbar as a button with a label instead of a wide box.",
+        "on": "The search icon is shown with the word Search.",
+        "off": "The search box is shown.",
+        "default": "The search box is shown.",
+        "works": "Windows 11.",
+        "effects": "Changes the same setting as \"Search on the taskbar: icon, or box\", so use one or the other."
+      },
+      "labels": {
+        "on": "Icon and label",
+        "off": "Search box"
+      }
+    },
+    {
       "id": "itm-1ec6ce1e10",
       "type": "registry",
       "name": "Copilot button (before 25H2)",

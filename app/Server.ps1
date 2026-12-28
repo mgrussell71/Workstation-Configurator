@@ -422,7 +422,9 @@ function Invoke-WcUndo($Ids, $Items) {
 
 function Get-WcUndoSummary {
     $undo = Read-WcUndo
-    $ids = @($undo | ForEach-Object { $_.itemId } | Sort-Object -Unique)
+    # The oldest saved value last. Items can share a registry value; undone in this order, the original one is what stays.
+    $ids = @($undo | ForEach-Object { $_.itemId } | Select-Object -Unique)
+    [array]::Reverse($ids)
     return [ordered]@{ itemIds = $ids; entries = $undo.Count }
 }
 

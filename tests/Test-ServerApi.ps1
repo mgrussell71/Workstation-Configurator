@@ -107,6 +107,21 @@ try {
     Check 'diff carries structured current data' ($dm.current.kind -eq 'MultiString' -and $dm.current.data -is [array])
     $null = Api POST '/api/undo' @{ ids = @('itm-test1'); items = @($item) }
 
+    # Two items on one value (Search on the taskbar): undone in the order of the summary, the original value stays.
+    $sk = 'HKCU\Software\WorkstationConfiguratorTest\Shared'
+    $mk = { param($id, $n) @{ id = $id; type = 'registry'; name = $id; ops = @(@{ action = 'set'; path = $sk; name = 'Mode'; kind = 'DWord'; data = $n }); offOps = @(@{ action = 'set'; path = $sk; name = 'Mode'; kind = 'DWord'; data = 2 }) } }
+    foreach ($pair in @(@('zz', 'aa'), @('aa', 'zz'))) {
+        $null = New-Item "Registry::HKEY_CURRENT_USER\Software\WorkstationConfiguratorTest\Shared" -Force
+        Set-ItemProperty 'HKCU:\Software\WorkstationConfiguratorTest\Shared' Mode 7 -Type DWord
+        $one = & $mk $pair[0] 0; $two = & $mk $pair[1] 1
+        foreach ($i in $one, $two, $one) { $null = Api POST '/api/apply' @{ items = @($i) } }
+        $ids = @((Api GET '/api/undo').itemIds | Where-Object { $pair -contains $_ })
+        $null = Api POST '/api/undo' @{ ids = $ids; items = @($one, $two) }
+        $left = (Get-ItemProperty 'HKCU:\Software\WorkstationConfiguratorTest\Shared').Mode
+        Check "two items on one value: undo puts the original back ($($pair[0]) first)" ($ids.Count -eq 2 -and $left -eq 7) "ids $($ids -join ','), value $left"
+    }
+    Remove-Item 'HKCU:\Software\WorkstationConfiguratorTest\Shared' -Recurse
+
     # Toggle: ops = On, offOps = Off.
     $tk = 'HKCU\Software\WorkstationConfiguratorTest\Toggle'
     $titem = [ordered]@{ id = 'itm-testtg'; type = 'registry'; name = 'API toggle test'; requires = 'none'
