@@ -329,5 +329,12 @@ t('an id used twice is taken once', () => {
   assert.deepStrictEqual([r.config.items.length, r.skipped.length], [1, 1]);
 });
 
+// Two elements with one id: the code finds only the first, so the other one does nothing.
+t('no id of the page is used again in what app.js draws', () => {
+  const ids = f => (fs.readFileSync(path.join(__dirname, '../app/ui', f), 'utf8').match(/\bid="[A-Za-z][\w-]*"/g) || []);
+  const page = ids('index.html');
+  assert.deepStrictEqual(page.filter((x, i) => page.indexOf(x) !== i || ids('app.js').includes(x)), []);
+});
+
 console.log(`\nPassed: ${pass}  Failed: ${fail}`);
 process.exit(fail ? 1 : 0);

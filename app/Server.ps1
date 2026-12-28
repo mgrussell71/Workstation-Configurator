@@ -566,11 +566,14 @@ function Invoke-WcSnapshotDiff {
 
 function Restart-WcExplorer {
     $sid = (Get-Process -Id $PID).SessionId
-    Get-Process -Name explorer -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq $sid } | Stop-Process -Force
+    $old = @(Get-Process -Name explorer -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq $sid })
+    try { $old | Stop-Process -Force -ErrorAction Stop }
+    catch { return [ordered]@{ restarted = $false; message = "Explorer could not be stopped: $($_.Exception.Message)" } }
+    $oldIds = @($old | ForEach-Object { $_.Id })
     # Windows restarts the shell automatically (Winlogon AutoRestartShell); do not start it from this elevated process.
     for ($i = 0; $i -lt 20; $i++) {
         Start-Sleep -Milliseconds 500
-        if (Get-Process -Name explorer -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq $sid }) {
+        if (Get-Process -Name explorer -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq $sid -and $oldIds -notcontains $_.Id }) {
             return [ordered]@{ restarted = $true }
         }
     }

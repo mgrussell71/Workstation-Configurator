@@ -18,10 +18,9 @@
   const REQUIRES = { none: 'Nothing', explorer: 'Explorer restart', signout: 'Sign out', reboot: 'Reboot' };
   // Headings of the Library's columns, in the title bar of every category.
   const LIB_HEADS = [
-    ['Apply sets', 'What Apply selected does with this item, and the part of the registry or Windows it changes'],
     ['Needs', 'What it takes before you see the change: nothing, an Explorer restart, signing out or a reboot'],
     ['This PC now', 'What the last scan found on this PC'],
-    ['Change now', 'Click a state to set only this item right away. Edit and Delete change your library, not this PC.', ' actions']
+    ['Change now', 'Click a state to set it right away, and the other one to go back. Edit and Delete change your library, not this PC.', ' actions']
   ].map(([t, tip, cls]) => `<th class="colhead${cls || ''}" title="${tip}">${t}</th>`).join('');
   const REQ_RANK = { none: 0, explorer: 1, signout: 2, reboot: 3 };
   const STATUS = { applied: 'Applied', partial: 'Partly applied', notApplied: 'Not applied', error: 'Error', empty: 'No operations', unsupported: 'Unsupported' };
@@ -133,11 +132,8 @@
   const state = {
     info: null,
     config: null,
-    onlyChanges: false,   // Library: show only what Apply would change
-    listed: new Set(),    // the items that view has shown since the last manual scan
     status: {},           // itemId -> status result
     undoIds: new Set(),
-    selected: new Set(),
     expanded: new Set(),
     search: '',
     category: '',
@@ -255,7 +251,6 @@
   const isPathItem = it => it && (it.type === 'path' || (it.ops || []).some(isPath));
   const scopeLabel = s => (s === 'machine' ? 'System PATH' : 'User PATH');
   const folderLabel = key => (FOLDERS.find(f => f[0] === key) || [key, key])[1];
-  const hivesOf = ops => Array.from(new Set(ops.map(o => isPower(o) || isPlan(o) ? 'Power plan' : isHib(o) ? 'Windows' : isFolder(o) ? 'User folder' : isPath(o) ? scopeLabel(o.scope) : String(o.path || '').split('\\')[0]))).join(', ');
   const itemTypeOf = ops => (ops.some(isPath) ? 'path' : ops.some(isFolder) ? 'folder' : ops.some(o => isPower(o) || isHib(o) || isPlan(o)) ? 'power' : 'registry');
   function fmtBytes(n) {
     n = Number(n) || 0;
@@ -282,7 +277,9 @@
     const rank = c => { const i = order.indexOf(c); return i < 0 ? order.length : i; };
     return rank(a) - rank(b) || a.localeCompare(b);
   }
-  const categories = () => Array.from(new Set(state.config.items.map(i => i.category || 'Uncategorized'))).sort(compareCategories);
+  // The Library leaves out what has a tab of its own: PATH items, and the one item the Folders tab shows for each folder.
+  const libItems = () => { const own = new Set(FOLDERS.map(([k]) => folderItemFor(k))); return state.config.items.filter(i => i.type !== 'path' && !own.has(i)); };
+  const categories = () => Array.from(new Set(libItems().map(i => i.category || 'Uncategorized'))).sort(compareCategories);
 
   // What an item's details can say, in the order shown. Anything left blank is not shown.
   const DETAIL_FIELDS = [['does', 'What it does'], ['on', 'On'], ['off', 'Off'], ['default', 'Windows default'], ['works', 'Works on'], ['effects', 'Good to know']];
@@ -312,16 +309,6 @@
   const hasOff = it => Array.isArray(it.offOps) && it.offOps.length > 0;
   const allOps = it => it.ops.concat(it.offOps || []);
   const opsFor = (it, which) => (which === 'off' ? it.offOps || [] : it.ops);
-  // The state Apply selected puts an item in: what it is for.
-  const wantedState = () => 'on';
-  // Does this PC already have the item in the wanted state?
-  function isInWantedState(it) {
-    const st = state.status[it.id];
-    if (!st) return null;
-    if (hasOff(it) && st.state) return st.state === wantedState(it);
-    return st.status === 'applied';
-  }
-
   function fmtData(kind, data) {
     switch (kind) {
       case 'DWord': {
@@ -437,11 +424,10 @@
     if (st.state && isUnset(st)) return `<span class="pill other" title="${esc('Not set on this PC, so Windows uses its default' + (it.details && it.details.default ? ': ' + it.details.default : '.'))}">Not set</span>`;
     if (st.state) {
       const custom = st.state === 'custom' ? customState(it, st) : null, word = custom ? custom.word : stateWord(it, st.state);
-      // The tick means: already as Apply would set it. It says nothing about the word itself.
-      const want = wantedState(it), same = st.state === want;
-      const title = custom ? `${custom.why} Apply would set it to ${stateWord(it, want)}.`
-        : `On this PC now: ${word}. ` + (same ? 'Apply would change nothing.' : `Apply would set it to ${stateWord(it, want)}.`);
-      return `<span class="pill ${st.state === 'custom' ? 'partial' : same ? 'applied' : 'other'}" title="${esc(title)}">${esc(word)}</span>`;
+      // A tick only where one state is the one you asked for: a redirected folder, a folder in PATH.
+      const done = st.state === 'on' && (isFolderItem(it) || isPathItem(it));
+      const title = custom ? custom.why : `On this PC now: ${word}.`;
+      return `<span class="pill ${st.state === 'custom' ? 'partial' : done ? 'applied' : 'other'}" title="${esc(title)}">${esc(word)}</span>`;
     }
     return `<span class="pill ${esc(st.status)}">${esc(STATUS[st.status] || st.status)}</span>`;
   }
@@ -623,30 +609,15 @@
   }
 
   // ------------------------------------------------------------------ library
-  // Only what would change: the items Apply would change on this PC, and those the scan could not tell. One that was listed
-  // stays until the next Scan this PC, so what you just applied is still there to look at or undo.
-  function wouldChange(it) {
-    const s = isInWantedState(it);
-    if (s === false) state.listed.add(it.id);
-    return s !== true || state.listed.has(it.id);
-  }
-  function setOnlyChanges(on) {
-    state.onlyChanges = on;
-    state.listed.clear();
-    $('#libOnly').checked = on;
-    renderLibrary();
-  }
   function visibleItems() {
-    let items = state.config.items;
+    let items = libItems();
     if (state.category) items = items.filter(i => (i.category || 'Uncategorized') === state.category);
-    if (state.onlyChanges) items = items.filter(wouldChange);
     const q = state.search.trim().toLowerCase();
     if (q) {
       items = items.filter(i => [i.name, i.category, i.notes].concat(Object.values(i.details || {}), (i.ops || []).map(o => isPath(o) ? scopeLabel(o.scope) + ' ' + o.dir : isFolder(o) ? folderLabel(o.folder) + ' ' + o.path : isHib(o) ? 'powercfg' : isPower(o) ? powerName(o) + ' ' + o.subgroup + ' ' + o.setting : o.path + ' ' + (o.name || ''))).join(' ').toLowerCase().includes(q));
     }
     return items;
   }
-  const selectedVisible = () => visibleItems().filter(i => state.selected.has(i.id));
 
   function renderLibrary() {
     const cats = categories();
@@ -657,11 +628,10 @@
 
     const items = visibleItems();
     const list = $('#libList');
-    if (!state.config.items.length) {
+    if (!libItems().length) {
       list.innerHTML = `<div class="empty">Your library is empty.<br>Use <b>Add settings</b> to import .reg files, read keys from this PC, or watch for changes.</div>`;
     } else if (!items.length) {
-      list.innerHTML = state.onlyChanges && !state.category && !state.search.trim() ? '<div class="empty">Nothing would change: this PC already has every setting as Apply would set it.</div>'
-        : '<div class="empty">No items match the current filters.</div>';
+      list.innerHTML = '<div class="empty">No items match the current filters.</div>';
     } else {
       const groups = new Map();
       for (const it of items) {
@@ -672,8 +642,7 @@
       let html = '';
       for (const c of Array.from(groups.keys()).sort(compareCategories)) {
         const g = groups.get(c).sort((a, b) => a.name.localeCompare(b.name));
-        const all = g.every(i => state.selected.has(i.id));
-        html += `<table class="items"><colgroup><col class="c-cb"><col class="c-name"><col class="c-ops"><col class="c-req"><col class="c-st"><col class="c-act"></colgroup><thead><tr><th class="cb"><input type="checkbox" data-cat="${esc(c)}" ${all ? 'checked' : ''} title="Select all in ${esc(c)}"></th><th>${esc(c)}<span class="count">${g.length}</span></th>${LIB_HEADS}</tr></thead><tbody>`;
+        html += `<table class="items"><colgroup><col class="c-name"><col class="c-req"><col class="c-st"><col class="c-act"></colgroup><thead><tr><th>${esc(c)}<span class="count">${g.length}</span></th>${LIB_HEADS}</tr></thead><tbody>`;
         for (const it of g) html += itemRowHtml(it);
         html += '</tbody></table>';
       }
@@ -685,12 +654,14 @@
   function itemRowHtml(it) {
     const st = state.status[it.id];
     const open = state.expanded.has(it.id);
-    const n = it.ops.length;
     const off = hasOff(it);
+    // Two states: the other one is the way back, so Undo is only in the details, for a PC that had neither.
+    const undo = state.undoIds.has(it.id) ? `<button class="small undo" data-undo="${esc(it.id)}" title="Put back what this PC had before the app first changed it">Undo</button>` : '';
     let detail = '';
     if (open) {
       detail = it.notes && it.notes.includes('\n') ? `<div class="notes" style="white-space:pre-wrap;margin-bottom:6px">${esc(it.notes)}</div>` : '';
       detail += detailsHtml(it);
+      if (off && undo) detail += `<p class="muted small">${undo} puts back exactly what this PC had before the app first changed it, also when that was neither ${esc(stateWord(it, 'on'))} nor ${esc(stateWord(it, 'off'))}.</p>`;
       detail += `<details class="regvals"><summary>${it.ops.every(o => isFolder(o) || isPath(o)) ? 'Exact change' : it.ops.every(isHib) ? 'Exact change' : it.ops.every(isPower) ? 'Exact power settings' : 'Exact registry values'}</summary>`;
       if (off) {
         detail += stateOrder(it).map(w => `<h4 class="opshead">${esc(stateWord(it, w))}</h4>` + (w === 'on' ? opsTableHtml(it.ops, st) : opsTableHtml(it.offOps, st && st.offOps ? { ops: st.offOps } : null))).join('');
@@ -700,27 +671,17 @@
       detail += '</details>';
     }
     return `<tr class="item" data-id="${esc(it.id)}">
-      <td class="cb"><input type="checkbox" data-sel="${esc(it.id)}" ${state.selected.has(it.id) ? 'checked' : ''}></td>
       <td class="name"><button class="link" data-toggle="${esc(it.id)}">${open ? '&#9662;' : '&#9656;'} ${esc(it.name)}</button>${it.notes ? `<div class="notes">${esc(firstLine(it.notes))}</div>` : ''}</td>
-      <td class="meta">${off ? `<b>${esc(stateWord(it, wantedState(it)))}</b>` : `${n} change${n === 1 ? '' : 's'}`} &middot; ${esc(hivesOf(allOps(it)))} ${riskTags(allOps(it))}</td>
-      <td class="meta">${it.requires && it.requires !== 'none' ? `<span class="tag">${esc(REQUIRES[it.requires] || it.requires)}</span>` : ''}</td>
-      <td>${statusPill(it, st)} ${state.undoIds.has(it.id) ? '<span class="tag undo" title="The original values were saved on this PC, so Undo can restore them">undo saved</span>' : ''}</td>
-      <td class="actions">${off ? toggleHtml(it, st) : ''}<button class="small" data-edit="${esc(it.id)}">Edit</button><button class="small ghost danger" data-del="${esc(it.id)}">Delete</button></td>
-    </tr>` + (open ? `<tr class="detail"><td></td><td colspan="5">${detail}</td></tr>` : '');
+      <td class="meta">${it.requires && it.requires !== 'none' ? `<span class="tag">${esc(REQUIRES[it.requires] || it.requires)}</span>` : ''} ${riskTags(allOps(it))}</td>
+      <td>${statusPill(it, st)}</td>
+      <td class="actions">${off ? toggleHtml(it, st)
+        : `${undo}<button class="small" data-turn="on" data-id="${esc(it.id)}" ${st && st.status === 'applied' ? 'disabled title="This PC already has it"' : `title="Set ${esc(it.name)} on this PC now"`}>Apply</button>`}<button class="small" data-edit="${esc(it.id)}">Edit</button><button class="small ghost danger" data-del="${esc(it.id)}">Delete</button></td>
+    </tr>` + (open ? `<tr class="detail"><td colspan="4">${detail}</td></tr>` : '');
   }
 
   function updateSummary() {
-    const vis = visibleItems();
-    const sel = selectedVisible();
-    const undoable = sel.filter(i => state.undoIds.has(i.id));
-    $('#libSummary').textContent = `${vis.length}${vis.length < state.config.items.length ? ' of ' + state.config.items.length : ''} item${state.config.items.length === 1 ? '' : 's'} shown, ${sel.length} selected` + (state.checking ? ' - checking this PC...' : '');
-    $('#btnApply').disabled = !sel.length;
-    $('#btnUndo').disabled = !undoable.length;
-    $('#btnApply').textContent = sel.length ? `Apply selected (${sel.length})` : 'Apply selected';
-    const offable = sel.filter(hasOff);
-    $('#btnTurnOff').disabled = !offable.length;
-    $('#btnTurnOff').textContent = offable.length ? `Reverse selected (${offable.length})` : 'Reverse selected';
-    $('#btnUndo').textContent = undoable.length ? `Undo selected (${undoable.length})` : 'Undo selected';
+    const vis = visibleItems(), all = libItems().length;
+    $('#libSummary').textContent = `${vis.length}${vis.length < all ? ' of ' + all : ''} item${all === 1 ? '' : 's'} shown` + (state.checking ? ' - checking this PC...' : '');
   }
 
   function saveFile(name, data) {
@@ -747,15 +708,11 @@
     renderLibrary();
   }
 
-  async function checkStatus(items, quiet) {
+  async function checkStatus(items) {
     if (!items.length) return;
     const r = await api('POST', '/api/status', { items });
     for (const s of r.results || []) state.status[s.id] = s;
     renderLibrary();
-    if (!quiet) {
-      const ready = items.filter(isInWantedState).length;
-      toast(`Checked ${items.length} item${items.length === 1 ? '' : 's'}: ${ready} already ${ready === 1 ? 'is' : 'are'} as Apply would set them, ${items.length - ready} would change.`);
-    }
   }
 
   // ------------------------------------------------------------------ scan: one reading of this PC for every tab
@@ -783,14 +740,13 @@
       const errs = [];
       const part = (what, p) => p.catch(e => { errs.push(`${what}: ${e.message}`); });
       await Promise.all([
-        state.config.items.length ? part('Library', checkStatus(state.config.items, true)) : null,
+        state.config.items.length ? part('Library', checkStatus(state.config.items)) : null,
         part('Folders', api('GET', '/api/folders').then(x => { state.folders = x; })),
         part('PATH', api('GET', '/api/path').then(x => { state.path = x; })),
         part('Power', loadPowerTab(keep)),
         part('Browser', loadBrowserTab(keepBr))
       ]);
       state.checking = false;
-      if (manual) state.listed.clear();
       state.scannedAt = new Date();
       state.scanErrors = errs;
       renderScanStamp(); updateSummary();
@@ -834,17 +790,9 @@
     });
   }
 
-  // which: 'wanted' (what the item is for, or what the shown profile says), or 'off' (the reverse).
-  async function applySelected(which) {
-    let items = selectedVisible();
-    let skipped = 0;
-    if (which === 'off') { skipped = items.filter(i => !hasOff(i)).length; items = items.filter(hasOff); }
-    if (!items.length) return;
-    const jobs = items.map(i => ({ item: i, to: which === 'off' ? 'off' : wantedState(i) }));
-    await runApply(jobs, true, skipped);
-  }
-
-  async function runApply(jobs, ask, skipped) {
+  // Asks first when there is something to decide or lose: a folder's files, whole registry keys.
+  async function runApply(jobs) {
+    let ask = false;
     const opsOf = j => opsFor(j.item, j.to);
     const nOps = jobs.reduce((n, j) => n + opsOf(j).length, 0);
     const hklm = jobs.filter(j => opsOf(j).some(isMachineWide)).length;
@@ -866,7 +814,6 @@
       let body = `<p>Apply <b>${jobs.length}</b> item${jobs.length === 1 ? '' : 's'} (${nOps} operation${nOps === 1 ? '' : 's'}) to <b>${esc(state.info.machine)}</b>?</p>
         <ul>${jobs.slice(0, 12).map(j => `<li>${nameOf(j)}</li>`).join('')}${jobs.length > 12 ? `<li>...and ${jobs.length - 12} more</li>` : ''}</ul>
         <p class="muted">The current values are saved first, so each item can be undone on this PC.</p>`;
-      if (skipped) body += `<p class="muted">${skipped} checked item${skipped === 1 ? ' has' : 's have'} no reverse and ${skipped === 1 ? 'is' : 'are'} left out.</p>`;
       if (hklm) body += `<p class="muted">${hklm} item${hklm === 1 ? '' : 's'} change machine-wide settings.</p>`;
       if (power) body += `<p class="muted">${power} item${power === 1 ? '' : 's'} change settings in the power plan that is active now.</p>`;
       if (dels.length) body += `<div class="banner bad">${dels.length} item${dels.length === 1 ? '' : 's'} delete whole registry keys: ${dels.map(j => esc(j.item.name)).join(', ')}. A backup .reg is exported first.</div>`;
@@ -927,7 +874,7 @@
   // The two-state switch on a Library row: apply one state of one item, asking only if it deletes keys.
   async function turnItem(id, to) {
     const it = itemById(id);
-    if (it) await runApply([{ item: it, to }], false, 0);
+    if (it) await runApply([{ item: it, to }]);
   }
 
   function showApplyBanner(r, failed, total) {
@@ -940,29 +887,23 @@
     }
     if (ok) {
       let next = '';
-      if (r.requires === 'explorer') next = 'Explorer needs to restart for some changes to show. <button class="small" id="btnRestartExplorer">Restart Explorer now</button>';
+      if (r.requires === 'explorer') next = 'Explorer needs to restart for some changes to show. <button class="small" data-explorer>Restart Explorer now</button>';
       else if (r.requires === 'signout') next = 'Sign out and back in for some changes to take effect.';
       else if (r.requires === 'reboot') next = 'Restart the PC for some changes to take effect.';
       h += `<div class="banner ok">Applied ${ok} item${ok === 1 ? '' : 's'}. ${next} <span class="spacer"></span><button class="link" data-log="${esc(r.log)}">view log</button><button class="link" id="closeBanner">dismiss</button></div>`;
     }
     b.innerHTML = h;
-    const re = $('#btnRestartExplorer');
-    if (re) re.onclick = async () => {
-      const x = await busy('Restarting Explorer...', () => api('POST', '/api/explorer/restart'));
-      if (x) toast(x.restarted ? 'Explorer restarted.' : x.message, x.restarted ? '' : 'error');
-    };
     const cb = $('#closeBanner');
     if (cb) cb.onclick = () => { b.innerHTML = ''; };
     $$('[data-log]', b).forEach(x => { x.onclick = () => { showTab('logs'); openLog(x.dataset.log); }; });
   }
 
-  async function undoSelected() {
-    const items = selectedVisible().filter(i => state.undoIds.has(i.id));
+  async function undoItem(it) {
+    const items = it && state.undoIds.has(it.id) ? [it] : [];
     if (!items.length) return;
-    const body = `<p>Restore the values these items had before they were first applied on <b>${esc(state.info.machine)}</b>?</p>
-      <ul>${items.map(i => `<li>${esc(i.name)}</li>`).join('')}</ul>` +
-      (items.some(isFolderItem) ? '<p class="muted">For folders, Undo only changes where Windows points. Files that were moved stay in the new folder; to bring them back, turn the folder Off and choose Move.</p>' : '');
-    if (!(await confirmDialog('Undo settings', body, 'Undo'))) return;
+    const body = `<p>Put <b>${esc(it.name)}</b> on <b>${esc(state.info.machine)}</b> back to what it was before this app first changed it?</p>` +
+      (items.some(isFolderItem) ? '<p class="muted">Undo only changes where Windows points. Files that were moved stay in the new folder; to bring them back, turn the folder Off and choose Move.</p>' : '');
+    if (!(await confirmDialog('Undo', body, 'Undo'))) return;
     const r = await busy('Restoring previous values...', () => api('POST', '/api/undo', { ids: items.map(i => i.id), items }));
     if (!r) return;
     const bad = r.results.filter(x => !x.ok);
@@ -970,7 +911,7 @@
     await refreshUndo();
     scanPc(false);
     if (bad.length) toast('Some values could not be restored:\n' + bad.map(x => x.errors.join('; ')).join('\n'), 'error');
-    else toast(`Restored ${r.results.length} item${r.results.length === 1 ? '' : 's'}.`);
+    else toast(`Put back "${it.name}".`);
   }
 
   async function deleteItem(id) {
@@ -980,14 +921,15 @@
     const body = `<p>Delete <b>${esc(it.name)}</b> from the library?</p>` +
       (inProfiles.length ? `<p class="muted">It is also removed from: ${inProfiles.map(esc).join(', ')}.</p>` : '') +
       (isPathItem(it) && state.undoIds.has(id) ? '<p class="muted">Its folder stays in PATH on this PC. To take it out, turn the item Off first, or use Remove on the PATH tab.</p>' : '') +
+      (isFolderItem(it) ? '<p class="muted">The folder stays where it is on this PC. To put it back in the user profile, turn it Off first.</p>' : '') +
       '<p class="muted">This does not change the registry on this PC. Undo data already saved on this PC is kept.</p>';
     if (!(await confirmDialog('Delete item', body, 'Delete', true))) return;
     state.config.items = state.config.items.filter(i => i.id !== id);
     for (const p of state.config.profiles) { p.items = p.items.filter(x => x !== id); p.off = p.off.filter(x => x !== id); }
-    state.selected.delete(id);
     delete state.status[id];
     await saveConfig();
     renderLibrary();
+    if ($('#tab-folders').classList.contains('active')) renderFolders();
     if ($('#tab-path').classList.contains('active')) renderPath();
   }
 
@@ -2010,11 +1952,11 @@
     const names = Object.fromEntries(items.map(i => [i.id, i.name]));
     const next = { explorer: 'Restart Explorer (or sign out) for some changes to show.', signout: 'Sign out and back in for some changes to take effect.', reboot: 'Restart the PC so every change counts.' }[r.requires] || '';
     $('#profResult').innerHTML = (failed.length ? `<div class="banner bad"><div><b>${failed.length} of ${items.length} parts had errors.</b><ul>${failed.map(x => `<li>${esc(names[x.id] || x.id)}: ${x.errors.map(esc).join('; ')}</li>`).join('')}</ul></div></div>` : '') +
-      (items.length > failed.length ? `<div class="banner ok"><div>Applied ${one ? `"${esc(one.name)}"` : `${plural(items.length - failed.length, 'part')} of "${esc(p.name)}"`}. ${esc(next)}</div><span class="spacer"></span><button class="link" data-pflog="${esc(r.log)}">view log</button><button class="link" data-pfclose>dismiss</button></div>` : '');
+      (items.length > failed.length ? `<div class="banner ok"><div>Applied ${one ? `"${esc(one.name)}"` : `${plural(items.length - failed.length, 'part')} of "${esc(p.name)}"`}. ${esc(next)}${r.requires === 'explorer' ? ' <button class="small" data-explorer>Restart Explorer now</button>' : ''}</div><span class="spacer"></span><button class="link" data-pflog="${esc(r.log)}">view log</button><button class="link" data-pfclose>dismiss</button></div>` : '');
     if (one) {   // the banner may be out of sight above the table
-      const tab = one.key.startsWith('power:') ? 'Power' : one.key.startsWith('item:') ? 'Library' : 'Browser';
+      const tab = one.key.startsWith('power:') ? 'Power' : !one.key.startsWith('item:') ? 'Browser' : isFolderItem(itemById(one.key.slice(5))) ? 'Folders' : 'Library';
       if (failed.length) toast(failed.map(x => `${names[x.id] || x.id}: ${x.errors.join('; ')}`).join('\n'), 'error');
-      else toast(`Applied "${one.name}". ${next}${next ? ' ' : ''}Undo is on the ${tab} tab.`);
+      else toast(`Applied "${one.name}". ${next}${next ? ' ' : ''}${isPathItem(itemById(one.key.slice(5))) ? 'You can switch it back on the PATH tab.' : tab === 'Library' && hasOff(itemById(one.key.slice(5))) ? 'You can switch it back on the Library tab.' : `Undo is on the ${tab} tab.`}`);
     }
   }
 
@@ -2078,7 +2020,7 @@
   async function loadFolders(recheck) {
     try { state.folders = await api('GET', '/api/folders'); } catch (e) { toast(e.message, 'error'); return; }
     const items = FOLDERS.map(f => folderItemFor(f[0])).filter(Boolean);
-    if (recheck && items.length) { try { await checkStatus(items, true); } catch (e) { toast(e.message, 'error'); } }
+    if (recheck && items.length) { try { await checkStatus(items); } catch (e) { toast(e.message, 'error'); } }
     renderFolders();
   }
 
@@ -2104,7 +2046,7 @@
       const now = cur[key] ? cur[key].current : '';
       if (!it) {
         h += `<tr class="item"><td class="name">${esc(label)}</td><td class="mono small">${esc(now)}</td>
-          <td class="muted">Not in the library</td><td></td><td class="actions"><button class="small" data-fadd="${esc(key)}">Set up</button></td></tr>`;
+          <td class="muted">Not set up</td><td></td><td class="actions"><button class="small" data-fadd="${esc(key)}">Set up</button></td></tr>`;
         continue;
       }
       const st = state.status[it.id];
@@ -2120,10 +2062,10 @@
           <label class="inline small" title="Append &quot;${esc(PER_PC)}&quot; so each PC gets its own folder"><input type="checkbox" data-fperpc="${esc(it.id)}" ${t.perPc ? 'checked' : ''}>Per PC</label>
         </div>${resolved}</td>
         <td>${statusPill(it, st)}</td>
-        <td class="actions">${toggleHtml(it, st)}</td></tr>`;
+        <td class="actions">${toggleHtml(it, st)}<button class="small undo" data-fundo="${esc(it.id)}" ${state.undoIds.has(it.id) ? '' : 'disabled'} title="Point Windows at the place this folder had before this app first changed it. Files do not move.">Undo</button><button class="small ghost danger" data-del="${esc(it.id)}" title="Take this row's target out of your library. The folder and its files stay where they are.">Remove</button></td></tr>`;
     }
     h += '</tbody></table>';
-    h += '<p class="muted small">On redirects the folder; Off puts it back in the user profile. Applying asks what to do with the files already in the old folder. Signing out and back in makes every app pick up the change. These folders are also in the Library (category Folder locations), so profiles can include them.</p>' +
+    h += '<p class="muted small">On redirects the folder; Off puts it back in the user profile. Applying asks what to do with the files already in the old folder. Signing out and back in makes every app pick up the change. Profiles include these folders.</p>' +
       '<p class="muted small">Redirecting changes where a folder is stored, not what File Explorer shows. To hide the Desktop, Documents, Downloads, Music, Pictures or Videos shortcuts under This PC, use the "Remove ... from This PC" items in the Library (category File Explorer: This PC shortcuts). The two work independently.</p>';
     box.innerHTML = h;
   }
@@ -2138,7 +2080,7 @@
     folderOp(it).path = joinTarget(mode === 'root', text, perPc);
     delete state.status[it.id];
     await saveConfig();
-    try { await checkStatus([it], true); } catch (e) { toast(e.message, 'error'); }
+    try { await checkStatus([it]); } catch (e) { toast(e.message, 'error'); }
     renderFolders();
   }
 
@@ -2238,7 +2180,7 @@
       await saveConfig();
     }
     $('#paPath').value = '';
-    await runApply([{ item: it, to: 'on' }], false, 0);
+    await runApply([{ item: it, to: 'on' }]);
   }
 
   async function browsePath() {
@@ -2568,7 +2510,7 @@
       <div class="row"><button id="pwApply" class="primary" ${nOps ? '' : 'disabled'}>${nOps ? `Apply to this PC (${plural(changed.size || nOps, 'change')})` : 'Nothing to change'}</button>
       <button id="pwReset" ${nOps ? '' : 'disabled'}>Start again from this PC</button>
       <button id="pwUndo" class="undo" ${undoable.length ? '' : 'disabled'} title="Put back what this PC had before the Power tab, or the older hibernate items, changed it">Undo</button>
-      <span class="spacer"></span><span id="pwResult"></span></div></div>`;
+      <span class="spacer"></span><span id="pwDone"></span></div></div>`;
     box.innerHTML = h2;
   }
 
@@ -2622,7 +2564,7 @@
     await refreshUndo();
     await scanPc(false);
     const next = { explorer: 'Restart Explorer to see the new power menu.', signout: 'Sign out and back in for the Alt+F4 window.', reboot: 'Restart the PC so every change counts.' }[r.requires] || '';
-    const res = $('#pwResult');
+    const res = $('#pwDone');
     if (failed.length) {
       const names = Object.fromEntries(items.map(i => [i.id, i.name]));
       toast(failed.map(x => `${names[x.id]}: ${x.errors.join('; ')}`).join('\n'), 'error');
@@ -3181,7 +3123,6 @@
     if (!copy) return;   // the library on disk and on screen is still the old one
     state.config = next;
     state.transfer = null;
-    state.selected.clear();
     state.status = {};
     state.category = '';
     if (t.starter && $('#starterBanner')) $('#starterBanner').remove();
@@ -3192,7 +3133,7 @@
       ${next.profiles.length ? '<button class="small" data-trprofiles>Show the profiles</button>' : ''}</div>`;
     renderLibrary();
     renderProfiles();
-    checkStatus(next.items, true).catch(e => toast('Could not check status: ' + e.message, 'error'));
+    checkStatus(next.items).catch(e => toast('Could not check status: ' + e.message, 'error'));
   }
 
   // ------------------------------------------------------------------ the walk-through (Help)
@@ -3205,11 +3146,9 @@
     { tab: 'library', at: ['#libList'], title: 'The Library',
       text: 'Every setting you keep, in groups such as Taskbar and File Explorer. The app comes with a starter set, and you can add your own.' },
     { tab: 'library', at: ['#libList tr.item'], title: 'One setting',
-      text: 'Click its name to see what it does and what each state means. The status shows how this PC is set now, and the switch on the right sets it straight away.' },
-    { tab: 'library', at: ['#btnApply', '#btnTurnOff', '#btnUndo'], title: 'Apply, Reverse and Undo',
-      text: 'Tick settings, then: Apply selected sets them as their rows say, Reverse selected sets their other state, and Undo selected puts back what this PC had before. What a PC has is always saved first.' },
-    { tab: 'library', at: ['#libOnlyBox', '#selNeeds'], title: 'What would change',
-      text: 'Only what would change hides every setting this PC already has as Apply would set it. Not yet applied ticks the ones it does not have, so one Apply brings the PC up to date.' },
+      text: 'Click its name to see what it does and what each state means. The status shows how this PC is set now, and Needs says if it takes a restart or signing out to show.' },
+    { tab: 'library', at: ['#libList tr.item td.actions'], title: 'Change one setting',
+      text: 'Click a state and this PC has it straight away; click the other one to go back. What the PC had before is saved first, and Undo in the details of the setting puts exactly that back. To set up a whole PC at once, use a profile.' },
     { tab: 'folders', at: ['#folderView'], title: 'Folders',
       text: 'Move Desktop, Documents, Downloads and the others to one place, such as OneDrive. On points Windows at the new place and Off puts it back; you choose whether the files move with it.' },
     { tab: 'browser', at: ['#browserView table'], title: 'Browser',
@@ -3239,8 +3178,6 @@
     tour.back = a ? a.dataset.tab : 'library';
     tour.prof = state.prof;   // the steps show the list of profiles
     state.prof = null;
-    tour.only = !!state.onlyChanges;
-    if (tour.only) setOnlyChanges(false);   // the steps point at the full list
     $('#tour').hidden = false;
     if (!state.config.settings.tourSeen) { state.config.settings.tourSeen = '1'; saveConfig(); }
     showTourStep(0);
@@ -3250,7 +3187,6 @@
     tour.i = -1;
     $('#tour').hidden = true;
     state.prof = tour.prof;
-    if (tour.only) setOnlyChanges(true);
     showTab(tour.back || 'library');
   }
   function tourAreas(step) {
@@ -3372,26 +3308,10 @@
 
     // library toolbar
     $('#libCategory').addEventListener('change', e => { state.category = e.target.value; renderLibrary(); });
-    $('#libOnly').addEventListener('change', e => setOnlyChanges(e.target.checked));
     $('#libSearch').addEventListener('input', e => { state.search = e.target.value; renderLibrary(); });
     $('#btnScan').addEventListener('click', () => scanPc(true));
-    $('#btnApply').addEventListener('click', () => applySelected('wanted'));
-    $('#btnTurnOff').addEventListener('click', () => applySelected('off'));
-    $('#btnUndo').addEventListener('click', undoSelected);
     $('#btnRestartExplorer').addEventListener('click', restartExplorer);
-    $('#selAll').addEventListener('click', () => { visibleItems().forEach(i => state.selected.add(i.id)); renderLibrary(); });
-    $('#selNone').addEventListener('click', () => { state.selected.clear(); renderLibrary(); });
-    $('#selNeeds').addEventListener('click', async () => {
-      const vis = visibleItems();
-      const unchecked = vis.filter(i => !state.status[i.id]);
-      if (unchecked.length) await busy('Checking this PC...', () => checkStatus(unchecked, true));
-      state.selected.clear();
-      vis.filter(i => {
-        const st = state.status[i.id];
-        return st && !['error', 'unsupported', 'empty'].includes(st.status) && isInWantedState(i) === false;
-      }).forEach(i => state.selected.add(i.id));
-      renderLibrary();
-    });
+    document.addEventListener('click', e => { if (e.target.closest('[data-explorer]')) restartExplorer(); });   // in the result of an Apply
     $('#expandAll').addEventListener('click', () => { visibleItems().forEach(i => state.expanded.add(i.id)); renderLibrary(); });
     $('#collapseAll').addEventListener('click', () => { state.expanded.clear(); renderLibrary(); });
 
@@ -3409,17 +3329,8 @@
         deleteItem(b.dataset.del);
       } else if (b.dataset.turn) {
         turnItem(b.dataset.id, b.dataset.turn);
-      }
-    });
-    $('#libList').addEventListener('change', e => {
-      const t = e.target;
-      if (t.dataset.sel) {
-        if (t.checked) state.selected.add(t.dataset.sel); else state.selected.delete(t.dataset.sel);
-        renderLibrary();
-      } else if (t.dataset.cat !== undefined) {
-        visibleItems().filter(i => (i.category || 'Uncategorized') === t.dataset.cat)
-          .forEach(i => { if (t.checked) state.selected.add(i.id); else state.selected.delete(i.id); });
-        renderLibrary();
+      } else if (b.dataset.undo) {
+        undoItem(itemById(b.dataset.undo));
       }
     });
 
@@ -3606,12 +3517,16 @@
         await saveConfig();
         toast('Folder root saved.');
         loadFolders(true);
+      } else if (b.dataset.fundo) {
+        undoItem(itemById(b.dataset.fundo));
+      } else if (b.dataset.del) {
+        deleteItem(b.dataset.del);
       } else if (b.dataset.fadd) {
         const it = newFolderItem(b.dataset.fadd);
         if (itemById(it.id)) it.id = newItemId();
         state.config.items.push(it);
         await saveConfig();
-        try { await checkStatus([it], true); } catch (x) { toast(x.message, 'error'); }
+        try { await checkStatus([it]); } catch (x) { toast(x.message, 'error'); }
         renderFolders();
       } else if (b.dataset.turn) {
         turnItem(b.dataset.id, b.dataset.turn);

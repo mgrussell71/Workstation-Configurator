@@ -140,9 +140,7 @@ main .banner { margin: 0 0 12px; }
 
 table { border-collapse: collapse; width: 100%; }
 table.items { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; margin-bottom: 14px; overflow: hidden; table-layout: fixed; }
-table.items col.c-cb { width: 36px; }
-table.items col.c-name { width: 34%; }
-table.items col.c-ops { width: 16%; }
+table.items col.c-name { width: 42%; }
 table.items col.c-req { width: 11%; }
 table.items col.c-st { width: 15%; }
 table.items col.c-act { width: 330px; }
@@ -154,7 +152,6 @@ table.items thead th.actions { text-align: right; }
 table.items.folders thead th, table.items.paths thead th { color: var(--change); font-weight: 700; font-size: var(--small); }
 table.items td { padding: 7px 10px; border-top: 1px solid var(--line); vertical-align: top; }
 table.items tr.item:hover td { background: var(--hover); }
-table.items td.cb, table.items th.cb { width: 34px; }
 table.items td.name { width: 38%; }
 table.items td.name button.link { color: var(--text); font-weight: 600; text-align: left; padding: 0; }
 table.items td.meta { color: var(--muted); font-size: var(--small); white-space: nowrap; }
@@ -259,8 +256,8 @@ h4.opshead { color: var(--change); margin: 8px 0 2px; font-size: var(--small); }
 /* Folders tab */
 table.items.folders col.c-fname { width: 110px; }
 table.items.folders col.c-now { width: 28%; }
-table.items.folders col.c-st { width: 110px; }
-table.items.folders col.c-fact { width: 110px; }
+table.items.folders col.c-st { width: 145px; }
+table.items.folders col.c-fact { width: 230px; }
 table.items.folders td.mono { word-break: break-all; }
 .ftarget { display: flex; gap: 6px; align-items: center; }
 .ftarget input.grow { min-width: 120px; }

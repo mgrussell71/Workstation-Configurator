@@ -104,7 +104,7 @@ at the same moment, OneDrive will create a conflict copy; pick one and delete th
 
 ## Using it
 
-**Help** (top): a walk through the app in 15 steps. Each step opens its tab, dims the rest of the page and outlines what it explains;
+**Help** (top): a walk through the app in 14 steps. Each step opens its tab, dims the rest of the page and outlines what it explains;
 **Back**, **Next**, or **Close the tour** (Esc). It starts by itself once, the first time a new copy opens with a brand-new library.
 
 **Scan this PC** (top right): reads everything the app knows about from this PC, read-only: every Library item, the folders, PATH, the
@@ -118,15 +118,13 @@ not applied, it asks whether to keep them.
   in a second drop-down below.
 - Items are named after the part of Windows they change, and most have **two states** in words that say what Windows does:
   *Fast Startup* is **On** or **Off**, *Task View button* **Shown** or **Hidden**, *Taskbar alignment* **Left** or **Center**. The switch on
-  a row applies that state straight away. Each row also says what **Apply selected** would set.
+  a row applies that state straight away, after saving the values it replaces. An item without a reverse has an **Apply** button instead.
 - **Status**: each row shows the state this PC had at the last scan, **Not set** (nothing is stored, so Windows uses its default) or what it has instead: **Partly On (1 of 2 values)** when
-  only some of its values are there, **Another value** when it is something else. Point at it to see which. A tick means it is
-  already as Apply would set it. Items without a reverse show Applied / Partly applied / Not applied.
-- **Only what would change** (next to the search box) hides every setting this PC already has as Apply would set it. What you apply
-  from there stays listed until the next **Scan this PC**, so you can still undo it.
-- **Apply selected**: sets each selected item as its row says. **Reverse selected** sets them to their other state, usually the Windows
-  default. The values they replace are saved first.
-- **Undo selected**: restores the values from before the item was first applied on this PC, whichever state that was.
+  only some of its values are there, **Another value** when it is something else. Point at it to see which.
+  Items without a reverse show Applied / Partly applied / Not applied.
+- To go back, click the other state. **Undo**, in an item's details once the app has changed it on this PC, puts back exactly the
+  values from before the first change, also when that was neither state. An item without a reverse has it on its row.
+- To set many items at once, such as on a new PC, apply a profile. Its **Audit** shows only what differs.
 - After applying, the app tells you if Explorer needs a restart (one click), or if you need to sign out or reboot.
 
 **Add settings**: five ways to capture a setting:
@@ -150,7 +148,7 @@ Saved Games, Links, Contacts, Searches) to one place, such as a folder in OneDri
 - Targets are worked out on each PC: `%OneDrive%`, `%USERPROFILE%`, `%USERNAME%` and `%MACHINE%` (the PC's
   name) all work. Tick **Per PC** to give a folder its own copy on each PC (`Desktop - OFFICE-PC`); otherwise all
   your PCs share it.
-- Each folder is an On/Off item (category *Folder locations* in the Library, so profiles can include them): On points
+- Each folder is an On/Off item. It is on this tab only, not in the Library list; profiles and exports include it. On points
   Windows at the target, Off puts the folder back in the user profile.
 - Applying shows how many files are in the old folder and asks, per folder, whether to **move**, **copy** or
   **leave** them. Files are never overwritten: a name that already exists in the new folder stays in the old one.
@@ -167,7 +165,7 @@ Saved Games, Links, Contacts, Searches) to one place, such as a folder in OneDri
   add files to that folder.
 - Before adding, it tells you if the folder is missing or already in PATH, or if another program with the same name is in
   PATH and which one Windows will run.
-- Each folder becomes an On/Off item in your library (category *Command-line PATH*), so you can turn it on from your other PCs. Off and
+- Each folder becomes an On/Off item in your library, shown on this tab only, so you can turn it on from your other PCs. Off and
   Undo take out only the entry the app added on that PC. Folders in your profile or OneDrive are saved as
   `%USERPROFILE%\...` or `%OneDriveConsumer%\...`, so they work on PCs where those are somewhere else.
 - The rest of PATH is listed read-only, with missing folders and duplicates flagged.
