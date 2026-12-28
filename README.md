@@ -211,8 +211,10 @@ Saved Games, Links, Contacts, Searches) to one place, such as a folder in OneDri
     `%OneDrive%\...`, so it works on PCs where OneDrive is somewhere else. Rows you changed but have not applied are not in it.
   - **Apply to this PC...** lists every change the profile would make on this PC, by tab. Untick what you want to leave as it is; one
     Apply does the rest, and Undo on each tab puts back what this PC had. A start page file that this PC does not have is left unticked.
-  - **Audit** compares this PC with the profile and changes nothing: how many settings match, differ or could not be checked, with
-    this PC's value next to the profile's. Tick **Only what differs** to hide everything that matches.
+  - **Audit** compares this PC with the profile: how many settings match, differ or could not be checked, with
+    this PC's value next to the profile's. Tick **Only what differs** to hide everything that matches. Nothing changes
+    until you click **Apply** on a row, which sets only that one; it asks first when there is something to decide, such as a folder's
+    files. Rows that follow Standby mode wait for it, and Edge's and Chrome's start pages open the steps on the Browser tab.
   - **Open** shows the profile next to this PC: what differs, everything in the profile, or all settings. Change any row, or set it to
     *Leave as it is* to take it out of the profile. **Apply to this PC...** uses what the table shows, saved or not; **Save changes**
     keeps it in the profile and **Save as new profile...** in another one.

@@ -310,6 +310,7 @@ table.items.power col.c-pfact { width: 450px; }
 /* A profile opened next to this PC */
 table.items.pf col.c-pfnow { width: 22%; }
 table.items.pf col.c-pwmark { width: 140px; }
+table.items.pf col.c-pfone { width: 150px; }
 table.items.pf td.pfnow { white-space: pre-line; overflow-wrap: anywhere; }
 label.pfside { margin: 2px 0; }
 label.pfside span { min-width: 84px; }

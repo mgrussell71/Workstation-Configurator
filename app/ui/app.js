@@ -1809,13 +1809,13 @@
       const rows = sec.rows.filter(x => see(x) || (x.lead && x.inProfile && sec.rows.some(y => x.lead.includes(y.key) && see(y))));
       if (!rows.length && !sec.more) continue;
       shown += rows.length;
-      h += `<table class="items power pf"><colgroup><col class="c-pwname"><col class="c-pfnow"><col><col class="c-pwmark"></colgroup>
-        <thead><tr><th>${esc(sec.title)}</th><th>This PC now</th><th>In the profile</th><th>Compared</th></tr></thead><tbody>`;
+      h += `<table class="items power pf"><colgroup><col class="c-pwname"><col class="c-pfnow"><col><col class="c-pwmark">${s.audit ? '<col class="c-pfone">' : ''}</colgroup>
+        <thead><tr><th>${esc(sec.title)}</th><th>This PC now</th><th>In the profile</th><th>Compared</th>${s.audit ? '<th class="actions">Change now</th>' : ''}</tr></thead><tbody>`;
       for (const x of rows) {
         h += `<tr class="item" data-row="${esc(x.key)}"><td class="name"><b>${esc(x.name)}</b>${x.note ? `<div class="notes">${esc(x.note)}</div>` : ''}</td><td class="pfnow">${esc(x.now)}${x.why ? `<div class="notes">${esc(x.why)}</div>` : ''}</td><td>${x.control}</td>
-          <td>${x.info ? '' : x.away ? '<span class="pill none" title="This PC does not have it, so nothing changes here">Not used here</span>' : x.unread && x.inProfile ? '<span class="pill partial" title="The scan could not read this setting on this PC">Not checked</span>' : s.audit && x.diff ? '<span class="pill other" title="This PC has it differently">Differs</span>' : x.diff && x.hand ? '<span class="pill other" title="Only you can change it, in the browser. The Browser tab shows how.">By hand</span>' : x.diff ? '<span class="pill other" title="Applying the profile changes this on this PC">Changes</span>' : x.inProfile ? '<span class="pill applied" title="This PC already has it">Same</span>' : ''}</td></tr>`;
+          <td>${x.info ? '' : x.away ? '<span class="pill none" title="This PC does not have it, so nothing changes here">Not used here</span>' : x.unread && x.inProfile ? '<span class="pill partial" title="The scan could not read this setting on this PC">Not checked</span>' : s.audit && x.diff ? '<span class="pill other" title="This PC has it differently">Differs</span>' : x.diff && x.hand ? '<span class="pill other" title="Only you can change it, in the browser. The Browser tab shows how.">By hand</span>' : x.diff ? '<span class="pill other" title="Applying the profile changes this on this PC">Changes</span>' : x.inProfile ? '<span class="pill applied" title="This PC already has it">Same</span>' : ''}</td>${s.audit ? `<td class="actions">${pfOneButton(x)}</td>` : ''}</tr>`;
       }
-      if (sec.notes && sec.notes.length) h += `<tr><td colspan="4" class="notes">${sec.notes.map(esc).join('<br>')}</td></tr>`;
+      if (sec.notes && sec.notes.length) h += `<tr><td colspan="${s.audit ? 5 : 4}" class="notes">${sec.notes.map(esc).join('<br>')}</td></tr>`;
       h += '</tbody></table>';
     }
     if (!shown) h += `<div class="empty">${s.show === 'diff' ? s.audit ? 'Nothing differs. Untick Only what differs to see all that was compared.' : 'Nothing differs. Choose Everything in the profile above to see or change what it holds.' : 'Nothing here yet. Choose All settings above to add some.'}</div>`;
@@ -1885,6 +1885,41 @@
     return { form, note };
   }
 
+  // ---- Audit: apply one row. The part of the profile a row stands for, as a profile of its own.
+  function pfPart(key) {
+    const d = state.prof.draft, at = key.indexOf(':'), kind = key.slice(0, at), rest = key.slice(at + 1);
+    const p = { id: d.id, name: d.name, items: [], off: [] };
+    if (kind === 'item') { p.items = [rest]; if (d.off.includes(rest)) p.off = [rest]; }
+    else if (kind === 'power') { const k = rest === 'sleep' ? 'standby' : rest; p.power = { [k]: pfClone(d.power[k]) }; }
+    else if (rest === 'browser') p.browser = { browser: d.browser.browser };
+    else if (rest.startsWith('quiet.')) { const k = rest.slice(6); p.browser = { quiet: { [k]: d.browser.quiet[k] } }; }
+    else { p.page = d.page; if (d.page) p.pageIn = ['firefox']; }
+    return p;
+  }
+  // What a row says depends on Standby mode when it follows it, so Standby mode goes first.
+  function pfWaits(key) {
+    const v = state.prof.draft.power, k = key.slice(6);
+    if (!key.startsWith('power:') || !v || !v.standby || v.standby === state.pw.base.standby) return false;
+    return ['sleep', 'standbyAfter', 'menu', 'altF4'].includes(k) || (['powerButton', 'sleepButton', 'lid'].includes(k) && pwHasStandby(v[k]));
+  }
+  function pfOneButton(x) {
+    if (x.info || x.away || x.unread || !x.diff) return '';
+    if (x.hand) return `<button class="small" data-pfhand="${esc(x.key.slice(4))}" title="Only you can change it, in the browser. This opens the steps on the Browser tab.">Set it up...</button>`;
+    if (pfWaits(x.key)) return '<span class="notes" title="What this row means depends on Standby mode, so apply that row first">After Standby mode</span>';
+    const locked = !x.key.startsWith('item:') && !state.info.isAdmin;
+    return `<button class="small" data-pfone="${esc(x.key)}" data-name="${esc(x.name)}" aria-label="Apply ${esc(x.name)}" ${locked ? 'disabled' : ''} title="${locked ? 'Needs the app to run as administrator: restart it with Start.cmd' : 'Set only this on this PC now, as the profile has it'}">Apply</button>`;
+  }
+  // The steps for Edge or Chrome, with the page of the profile.
+  async function pfHand(kind) {
+    state.br.form.page = fromOneDrive(state.prof.draft.page);
+    state.br.steps = '';
+    showTab('browser');
+    await brSteps(kind);
+    renderBrowserTab();
+    const e = $('.brsteps');
+    if (e) e.scrollIntoView({ block: 'center' });
+  }
+
   // Everything applying a profile would change on this PC: { jobs, pw, br, notes, pageWarn }.
   async function profilePlan(p) {
     const out = { jobs: profileJobs(p), pw: [], br: [], notes: [], pageWarn: '' };
@@ -1917,12 +1952,13 @@
     return out;
   }
 
-  async function applyProfile(p) {
+  // one: { key, name } of a single row of the audit. It asks only when there is something to decide.
+  async function applyProfile(p, one) {
     if (!(await lastScan())) return;
     const plan = await busy('Comparing the profile with this PC...', () => profilePlan(p));
     if (!plan) return;
     const { jobs, pw, br, notes, pageWarn } = plan;
-    if (!jobs.length && !pw.length && !br.length) { toast((notes.length ? `Apply has nothing to change on ${state.info.machine}.\n` + notes.join('\n') : `${state.info.machine} already matches "${p.name}".`)); return; }
+    if (!jobs.length && !pw.length && !br.length) { toast(one ? `${state.info.machine} already has "${one.name}" as the profile does.` : (notes.length ? `Apply has nothing to change on ${state.info.machine}.\n` + notes.join('\n') : `${state.info.machine} already matches "${p.name}".`)); return; }
     const admin = state.info.isAdmin;
     const folderJobs = jobs.filter(j => opsFor(j.item, j.to).some(isFolder));
     let plans = [], policy = null;
@@ -1938,7 +1974,9 @@
       if (it.id === 'brw-pages') return esc(it.name);
       return 'Reminders to make a browser the default';
     };
-    let body = `<p>Make <b>${esc(state.info.machine)}</b> match the profile <b>${esc(p.name)}</b>. Untick anything you want to leave as it is.</p>` +
+    const dels = jobs.filter(j => opsFor(j.item, j.to).some(o => o.action === 'deleteKey'));
+    let body = (one ? `<p>Set only <b>${esc(one.name)}</b> on <b>${esc(state.info.machine)}</b>, as the profile <b>${esc(p.name)}</b> has it.</p>`
+      : `<p>Make <b>${esc(state.info.machine)}</b> match the profile <b>${esc(p.name)}</b>. Untick anything you want to leave as it is.</p>`) +
       (state.prof && p === state.prof.draft && pfDirty() ? '<p class="muted">This includes the changes you have not saved to the profile.</p>' : '') +
       section('Library, Folders and PATH', jobs.map(j => line('lib:' + j.item.id, esc(j.item.name) + (hasOff(j.item) ? `: <b>${esc(stateWord(j.item, j.to))}</b>` : ''), true))) +
       section('Power', pw.map(it => line('pw:' + it.id, esc(it.name), true, !admin))) +
@@ -1946,12 +1984,15 @@
         (it.id === 'brw-pages' && pageWarn ? `<div class="notes st warn">${esc(pageWarn)} It is left out unless you tick it.</div>` : '')));
     if (!admin && (pw.length || br.length)) body += '<p class="muted">The app is not running as administrator, so it cannot change Power and Browser. Restart it with Start.cmd and approve the prompt.</p>';
     if (notes.length) body += `<ul class="warnlist">${notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul>`;
+    if (dels.length) body += `<div class="banner bad">${dels.map(j => esc(j.item.name)).join(', ')}: deletes whole registry keys. A backup .reg is exported first.</div>`;
     if (plans.length) body += folderPlansHtml(plans, policy);
     body += '<p class="muted">What this PC has now is saved first, so Undo on each tab can put it back.</p>';
-    if (!(await confirmDialog(`Apply "${p.name}"`, body, 'Apply'))) return;
-    const ticked = new Set($$('#cfBody [data-pfline]').filter(x => x.checked).map(x => x.dataset.pfline));
+    const ask = !one || folderJobs.length || dels.length || pageWarn || jobs.length + pw.length + br.length > 1;
+    if (ask && !(await confirmDialog(one ? `Apply "${one.name}"` : `Apply "${p.name}"`, body, 'Apply'))) return;
+    const ticked = ask ? new Set($$('#cfBody [data-pfline]').filter(x => x.checked).map(x => x.dataset.pfline))
+      : new Set([].concat(jobs.map(j => 'lib:' + j.item.id), pw.map(x => 'pw:' + x.id), br.map(x => 'br:' + x.id)));
     const fileAction = {};
-    $$('#cfBody [data-fileact]').forEach(s => { fileAction[s.dataset.fileact] = s.value; });
+    if (ask) $$('#cfBody [data-fileact]').forEach(s => { fileAction[s.dataset.fileact] = s.value; });
     const items = jobs.filter(j => ticked.has('lib:' + j.item.id))
       .map(j => Object.assign({}, j.item, { applyState: j.to }, fileAction[j.item.id] ? { fileAction: fileAction[j.item.id] } : {}));
     // A power part that needs hibernation goes only with it.
@@ -1964,11 +2005,17 @@
     const failed = r.results.filter(x => !x.ok);
     for (const x of r.results) if (x.status) state.status[x.id] = x.status;
     await refreshUndo();
+    if (one && state.prof) state.prof.touched.add(one.key);   // stays in the list, so you see it match
     await scanPc(false);
     const names = Object.fromEntries(items.map(i => [i.id, i.name]));
     const next = { explorer: 'Restart Explorer (or sign out) for some changes to show.', signout: 'Sign out and back in for some changes to take effect.', reboot: 'Restart the PC so every change counts.' }[r.requires] || '';
     $('#profResult').innerHTML = (failed.length ? `<div class="banner bad"><div><b>${failed.length} of ${items.length} parts had errors.</b><ul>${failed.map(x => `<li>${esc(names[x.id] || x.id)}: ${x.errors.map(esc).join('; ')}</li>`).join('')}</ul></div></div>` : '') +
-      (items.length > failed.length ? `<div class="banner ok"><div>Applied ${plural(items.length - failed.length, 'part')} of "${esc(p.name)}". ${esc(next)}</div><span class="spacer"></span><button class="link" data-pflog="${esc(r.log)}">view log</button><button class="link" data-pfclose>dismiss</button></div>` : '');
+      (items.length > failed.length ? `<div class="banner ok"><div>Applied ${one ? `"${esc(one.name)}"` : `${plural(items.length - failed.length, 'part')} of "${esc(p.name)}"`}. ${esc(next)}</div><span class="spacer"></span><button class="link" data-pflog="${esc(r.log)}">view log</button><button class="link" data-pfclose>dismiss</button></div>` : '');
+    if (one) {   // the banner may be out of sight above the table
+      const tab = one.key.startsWith('power:') ? 'Power' : one.key.startsWith('item:') ? 'Library' : 'Browser';
+      if (failed.length) toast(failed.map(x => `${names[x.id] || x.id}: ${x.errors.join('; ')}`).join('\n'), 'error');
+      else toast(`Applied "${one.name}". ${next}${next ? ' ' : ''}Undo is on the ${tab} tab.`);
+    }
   }
 
   // ---- automatic backups: config\backups, one a day, made before the first change of the day (Server.ps1)
@@ -2649,7 +2696,7 @@
       if (v[k].ac != null) f[k].ac = v[k].ac;
       if (bat && v[k].dc != null) f[k].dc = v[k].dc;
     }
-    if (f.standby !== 'mixed') f.sleep = f.standby === 'hibernate' ? 'blocked' : 'allowed';
+    if (v.standby && f.standby !== 'mixed') f.sleep = f.standby === 'hibernate' ? 'blocked' : 'allowed';
     let note = '';
     if (v.plan) {
       const m = p.read.plans.find(x => x.guid === v.plan.guid) || p.read.plans.find(x => x.name.toLowerCase() === String(v.plan.name).toLowerCase());
@@ -3176,7 +3223,7 @@
     { tab: 'profiles', sub: 'profiles', at: ['#btnSnapProfile'], title: 'Save this PC as a profile',
       text: 'When a PC is set up the way you like, keep all of it as a profile: the Library\'s settings, Folders, PATH, Power and Browser.' },
     { tab: 'profiles', sub: 'profiles', at: ['#profList'], title: 'Audit, open or apply a profile',
-      text: 'Audit compares this PC with a profile and changes nothing. Open shows a profile next to this PC and lets you change it. Apply to this PC lists every change the profile would make, tab by tab. Untick what you want to leave as it is, and one Apply sets the rest.' },
+      text: 'Audit compares this PC with a profile, and can apply a single row. Open shows a profile next to this PC and lets you change it. Apply to this PC lists every change the profile would make, tab by tab. Untick what you want to leave as it is, and one Apply sets the rest.' },
     { tab: 'profiles', sub: 'transfer', at: ['#sub-transfer .card*'], title: 'Export, Import and backups',
       text: 'Export saves your whole library to a file, to set up a new copy of the app; Import shows what is in a file before it changes anything. A copy of your library is also kept each day you change it.' },
     { tab: 'add', at: ['#tab-add .subtabs'], title: 'Add settings',
@@ -3536,6 +3583,9 @@
       pfBar(pfSections());
     });
     $('#pfRows').addEventListener('click', async e => {
+      const one = e.target.closest('[data-pfone]'), hand = e.target.closest('[data-pfhand]');
+      if (one) { applyProfile(pfPart(one.dataset.pfone), { key: one.dataset.pfone, name: one.dataset.name }); return; }
+      if (hand) { pfHand(hand.dataset.pfhand); return; }
       if (e.target.id !== 'pfBrowse') return;
       const r = await busy('Choose the page in the Windows file picker...', () => api('POST', '/api/browser/browse'));
       if (r && r.path && state.prof) { state.prof.draft.page = toOneDrive(r.path); state.prof.touched.add('page'); renderProfile(); }
