@@ -60,6 +60,8 @@ function Get-WcAppVersion([string]$AppDir) {
 function Test-WcDevCheckout([string]$AppRoot) { return (Test-Path -LiteralPath (Join-Path $AppRoot '.git')) }
 
 # Releases, newest first: [{ sha, date, msg }]
+# Only commits that change app\ count. New settings in config\starter.json alone reach nobody: installed copies ask GitHub
+# for the commits of app\, so such a commit has to change something in app\ too. Starter list last changed: 2026-12-28.
 function Get-WcReleases([int]$Seconds = 30) {
     $url = "$($script:WcUpdateApi)/repos/$($script:WcUpdateRepo)/commits?path=app&sha=$($script:WcUpdateBranch)&per_page=30"
     $parsed = ConvertFrom-Json -InputObject (Invoke-WcWeb $url '' $Seconds).Content

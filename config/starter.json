@@ -369,6 +369,191 @@
       }
     },
     {
+      "id": "itm-d1a7c40e51",
+      "type": "registry",
+      "name": "Recycle Bin icon on the desktop",
+      "category": "Appearance and desktop",
+      "requires": "explorer",
+      "notes": "Opens the files you deleted. Hiding the icon does not empty the bin.",
+      "ops": [
+        {
+          "action": "set",
+          "path": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\HideDesktopIcons\\NewStartPanel",
+          "name": "{645FF040-5081-101B-9F08-00AA002F954E}",
+          "kind": "DWord",
+          "data": 0
+        }
+      ],
+      "offOps": [
+        {
+          "action": "set",
+          "path": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\HideDesktopIcons\\NewStartPanel",
+          "name": "{645FF040-5081-101B-9F08-00AA002F954E}",
+          "kind": "DWord",
+          "data": 1
+        }
+      ],
+      "details": {
+        "on": "The icon is on the desktop.",
+        "off": "The icon is not on the desktop.",
+        "default": "Shown.",
+        "works": "Windows 10 and 11.",
+        "effects": "Instead of restarting Explorer you can click the desktop and press F5. If the setting \"Desktop icons\" is Hidden, no icon shows."
+      },
+      "labels": {
+        "on": "Shown",
+        "off": "Hidden"
+      }
+    },
+    {
+      "id": "itm-d1a7c40e52",
+      "type": "registry",
+      "name": "This PC icon on the desktop",
+      "category": "Appearance and desktop",
+      "requires": "explorer",
+      "notes": "Opens your drives. Older Windows versions called it My Computer.",
+      "ops": [
+        {
+          "action": "set",
+          "path": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\HideDesktopIcons\\NewStartPanel",
+          "name": "{20D04FE0-3AEA-1069-A2D8-08002B30309D}",
+          "kind": "DWord",
+          "data": 0
+        }
+      ],
+      "offOps": [
+        {
+          "action": "set",
+          "path": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\HideDesktopIcons\\NewStartPanel",
+          "name": "{20D04FE0-3AEA-1069-A2D8-08002B30309D}",
+          "kind": "DWord",
+          "data": 1
+        }
+      ],
+      "details": {
+        "on": "The icon is on the desktop.",
+        "off": "The icon is not on the desktop.",
+        "default": "Hidden.",
+        "works": "Windows 10 and 11.",
+        "effects": "Instead of restarting Explorer you can click the desktop and press F5. If the setting \"Desktop icons\" is Hidden, no icon shows."
+      },
+      "labels": {
+        "on": "Shown",
+        "off": "Hidden"
+      }
+    },
+    {
+      "id": "itm-d1a7c40e53",
+      "type": "registry",
+      "name": "Network icon on the desktop",
+      "category": "Appearance and desktop",
+      "requires": "explorer",
+      "notes": "Opens the other computers and devices on your network.",
+      "ops": [
+        {
+          "action": "set",
+          "path": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\HideDesktopIcons\\NewStartPanel",
+          "name": "{F02C1A0D-BE21-4350-88B0-7367FC96EF3C}",
+          "kind": "DWord",
+          "data": 0
+        }
+      ],
+      "offOps": [
+        {
+          "action": "set",
+          "path": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\HideDesktopIcons\\NewStartPanel",
+          "name": "{F02C1A0D-BE21-4350-88B0-7367FC96EF3C}",
+          "kind": "DWord",
+          "data": 1
+        }
+      ],
+      "details": {
+        "on": "The icon is on the desktop.",
+        "off": "The icon is not on the desktop.",
+        "default": "Hidden.",
+        "works": "Windows 10 and 11.",
+        "effects": "Instead of restarting Explorer you can click the desktop and press F5. If the setting \"Desktop icons\" is Hidden, no icon shows."
+      },
+      "labels": {
+        "on": "Shown",
+        "off": "Hidden"
+      }
+    },
+    {
+      "id": "itm-d1a7c40e54",
+      "type": "registry",
+      "name": "Control Panel icon on the desktop",
+      "category": "Appearance and desktop",
+      "requires": "explorer",
+      "notes": "Opens the classic Control Panel.",
+      "ops": [
+        {
+          "action": "set",
+          "path": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\HideDesktopIcons\\NewStartPanel",
+          "name": "{5399E694-6CE5-4D6C-8FCE-1D8870FDCBA0}",
+          "kind": "DWord",
+          "data": 0
+        }
+      ],
+      "offOps": [
+        {
+          "action": "set",
+          "path": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\HideDesktopIcons\\NewStartPanel",
+          "name": "{5399E694-6CE5-4D6C-8FCE-1D8870FDCBA0}",
+          "kind": "DWord",
+          "data": 1
+        }
+      ],
+      "details": {
+        "on": "The icon is on the desktop.",
+        "off": "The icon is not on the desktop.",
+        "default": "Hidden.",
+        "works": "Windows 10 and 11.",
+        "effects": "Instead of restarting Explorer you can click the desktop and press F5. If the setting \"Desktop icons\" is Hidden, no icon shows."
+      },
+      "labels": {
+        "on": "Shown",
+        "off": "Hidden"
+      }
+    },
+    {
+      "id": "itm-d1a7c40e55",
+      "type": "registry",
+      "name": "User folder icon on the desktop",
+      "category": "Appearance and desktop",
+      "requires": "explorer",
+      "notes": "Opens the folder of your account. Its icon has your account name.",
+      "ops": [
+        {
+          "action": "set",
+          "path": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\HideDesktopIcons\\NewStartPanel",
+          "name": "{59031a47-3f72-44a7-89c5-5595fe6b30ee}",
+          "kind": "DWord",
+          "data": 0
+        }
+      ],
+      "offOps": [
+        {
+          "action": "set",
+          "path": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\HideDesktopIcons\\NewStartPanel",
+          "name": "{59031a47-3f72-44a7-89c5-5595fe6b30ee}",
+          "kind": "DWord",
+          "data": 1
+        }
+      ],
+      "details": {
+        "on": "The icon is on the desktop.",
+        "off": "The icon is not on the desktop.",
+        "default": "Hidden.",
+        "works": "Windows 10 and 11.",
+        "effects": "Instead of restarting Explorer you can click the desktop and press F5. If the setting \"Desktop icons\" is Hidden, no icon shows."
+      },
+      "labels": {
+        "on": "Shown",
+        "off": "Hidden"
+      }
+    },
+    {
       "id": "itm-a145653908",
       "type": "registry",
       "name": "Reopen folder windows at sign-in",
