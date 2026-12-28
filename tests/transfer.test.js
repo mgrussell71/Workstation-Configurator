@@ -354,6 +354,22 @@ t('replacing the library takes over what the file was given', () => {
   assert.deepStrictEqual(T.replace(mine, T.compare(mine, file), file).settings.starterKnown, ['a']);
 });
 
+t('old groups become the new ones, once, and groups of my own stay', () => {
+  const old = lib([reg('a', 'A', 1, { category: 'File Explorer: view' }), reg('b', 'B', 1, { category: 'Privacy' }), reg('c', 'C', 1, { category: 'Mine' }), reg('d', 'D', 1, { category: 'Taskbar' })]);
+  old.settings.categoryOrder = ['Mine', 'Appearance and desktop', 'Taskbar', 'File Explorer: view', 'Privacy'];
+  const c = roundTrip(old).config;
+  assert.deepStrictEqual(c.items.map(i => i.category), ['File Explorer', 'Start, suggestions and privacy', 'Mine', 'Taskbar']);
+  assert.deepStrictEqual([c.settings.categoryOrder[0], c.settings.categoryOrder.filter(x => x === 'Taskbar').length, c.settings.categoryOrder.includes('Mine')], ['Desktop and appearance', 1, true]);
+  c.items[1].category = 'Privacy';
+  assert.strictEqual(roundTrip(c).config.items[1].category, 'Privacy');
+});
+t('starter: every group has its place, and its settings stand together', () => {
+  const s = JSON.parse(fs.readFileSync(path.join(__dirname, '../config/starter.json'), 'utf8').replace(/^\uFEFF/, ''));
+  const runs = s.items.map(i => i.category).filter((x, i, l) => x !== l[i - 1]);
+  assert.deepStrictEqual(runs, s.settings.categoryOrder.slice(0, runs.length));
+  assert.deepStrictEqual(T.regroup(JSON.parse(JSON.stringify(s))), s);
+});
+
 t('an id used twice is taken once', () => {
   const r = T.read(JSON.stringify(lib([reg('a', 'One', 1), reg('a', 'Two', 2)])), newId);
   assert.deepStrictEqual([r.config.items.length, r.skipped.length], [1, 1]);

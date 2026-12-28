@@ -112,7 +112,7 @@ power settings and the browsers. Every tab shows that one reading, and **Scanned
 or Undo, never by itself otherwise, so a change made in Windows Settings shows after the next scan. If the Power tab has changes you have
 not applied, it asks whether to keep them.
 
-**Library**: every saved setting ("item"), in groups such as *Taskbar* and *File Explorer: view*.
+**Library**: every saved setting ("item"), in groups such as *Taskbar* and *File Explorer*, with the most used ones first.
 - Click an item to open its **details**: one line per state, with the Windows default marked, things to know, the versions it
   works on, and whether it needs a restart or administrator rights. The exact registry values are in a second drop-down below.
 - Items are named after the part of Windows they change, and most have **two states** in words that say what Windows does:
@@ -244,7 +244,7 @@ Saved Games, Links, Contacts, Searches) to one place, such as a folder in OneDri
   "id": "itm-1a2b3c4d5e",
   "type": "registry",
   "name": "File name extensions",
-  "category": "File Explorer: view",
+  "category": "File Explorer",
   "requires": "explorer",            // none | explorer | signout | reboot
   "notes": "",                       // one-line summary shown in the list
   "labels": { "on": "Shown", "off": "Hidden" },   // optional: the words for the two states; without it, On and Off

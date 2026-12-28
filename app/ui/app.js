@@ -192,6 +192,7 @@
     // This group was split in two; keep its place.
     const was = out.settings.categoryOrder.indexOf('System and power');
     if (was >= 0) out.settings.categoryOrder.splice(was + 1, 0, ...['Power', 'System'].filter(x => !out.settings.categoryOrder.includes(x)));
+    Transfer.regroup(out);
     return out;
   }
 
@@ -278,6 +279,10 @@
     const rank = c => { const i = order.indexOf(c); return i < 0 ? order.length : i; };
     return rank(a) - rank(b) || a.localeCompare(b);
   }
+  // Inside a group: the app's own settings in the order of config\starter.json (most used first), then yours from A to Z.
+  let starterRank = new Map();
+  const rankOf = it => Math.min(...(it.items || [it]).map(i => (starterRank.has(i.id) ? starterRank.get(i.id) : Infinity)));
+  const compareRows = (a, b) => { const x = rankOf(a), y = rankOf(b); return (x === y ? 0 : x < y ? -1 : 1) || a.name.localeCompare(b.name); };
   // The Library leaves out what has a tab of its own: PATH items, and the one item the Folders tab shows for each folder.
   // Items that change the same Windows value are one row (familyRows).
   const libItems = () => {
@@ -747,7 +752,7 @@
       }
       let html = '';
       for (const c of Array.from(groups.keys()).sort(compareCategories)) {
-        const g = groups.get(c).sort((a, b) => a.name.localeCompare(b.name));
+        const g = groups.get(c).sort(compareRows);
         html += `<table class="items"><colgroup><col class="c-name"><col class="c-req"><col class="c-st"><col class="c-act"></colgroup><thead><tr><th>${esc(c)}<span class="count">${g.length}</span></th>${LIB_HEADS}</tr></thead><tbody>`;
         for (const it of g) html += itemRowHtml(it);
         html += '</tbody></table>';
@@ -1669,7 +1674,7 @@
       if (fam) {
         if (fam.id !== it.id) continue;
         const now = familyNow(fam), held = familyHeld(fam, d);
-        add(fam.category || 'Uncategorized', { key: 'item:' + fam.id, name: fam.name, note: fam.notes, now: now ? now.word : 'Not checked', why: now ? now.why : '',
+        add(fam.category || 'Uncategorized', { key: 'item:' + fam.id, item: fam, name: fam.name, note: fam.notes, now: now ? now.word : 'Not checked', why: now ? now.why : '',
           control: pick('item:' + fam.id, held ? held.key : null, fam.choices.map(c => [c.key, c.word]), fam.name),
           diff: fam.items.some(i => jobs.has(i.id)), unread: !now || !!now.blind, inProfile: !!held });
         continue;
@@ -1678,7 +1683,7 @@
       const word = w => (hasOff(it) ? stateWord(it, w) : 'Applied');
       const custom = st && st.state === 'custom' && !isUnset(st) ? customState(it, st) : null;
       const row = {
-        key: 'item:' + it.id, name: it.name, note: firstLine(it.notes),
+        key: 'item:' + it.id, item: it, name: it.name, note: firstLine(it.notes),
         now: !st ? 'Not checked' : !st.state ? STATUS[st.status] || st.status : isUnset(st) ? 'Not set' : custom ? custom.word : stateWord(it, st.state), why: custom ? custom.why : '',
         control: pick('item:' + it.id, to, (hasOff(it) ? stateOrder(it) : ['on']).map(w => [w, word(w)]), it.name),
         diff: jobs.has(it.id), unread: !st || st.status === 'error' || !!custom && custom.word === UNREAD, inProfile: to !== null
@@ -1689,7 +1694,7 @@
       else add(c, row);
     }
     const byName = (a, b) => a.name.localeCompare(b.name);
-    for (const c of Array.from(groups.keys()).sort(compareCategories)) out.push({ title: c, rows: groups.get(c).sort(byName) });
+    for (const c of Array.from(groups.keys()).sort(compareCategories)) out.push({ title: c, rows: groups.get(c).sort((a, b) => compareRows(a.item, b.item)) });
     for (const c of Object.keys(tail)) if (tail[c].length) out.push({ title: c, rows: tail[c].sort(byName) });
     if (state.pw) out.push(pfPower(d, pick));
     if (state.br) out.push(pfBrowser(d, pick));
@@ -3176,7 +3181,9 @@
   // After an update: put the new settings of the app in the library. Runs before the first scan, so they are scanned too.
   async function addNewSettings() {
     try {
-      const s = await readStarter(), r = Transfer.addStarter(state.config, s.file.config);
+      const s = await readStarter();
+      starterRank = new Map(s.file.config.items.map((i, n) => [i.id, n]));
+      const r = Transfer.addStarter(state.config, s.file.config);
       if (r.changed) { state.config = normalizeConfig(r.config); await saveConfig(); }
       return { s, added: r.added.map(i => itemById(i.id)).filter(Boolean) };
     } catch (e) { return null; }

@@ -175,6 +175,23 @@
     return config;
   }
 
+  // The groups of the Library were made fewer (2026-12). A library that still has the old ones shows it in its order of
+  // groups; that order is replaced here, so this runs once and a group you name yourself later is left alone.
+  const GROUP_ORDER = ['Desktop and appearance', 'File Explorer', 'Taskbar', 'Start, suggestions and privacy', 'Keyboard, mouse and windows', 'System, remote access and Office', 'Folder locations', 'Power'];
+  const GROUPS_WERE = {
+    'Appearance and desktop': GROUP_ORDER[0],
+    'File Explorer: view': GROUP_ORDER[1], 'File Explorer: navigation pane': GROUP_ORDER[1], 'File Explorer: This PC shortcuts': GROUP_ORDER[1], 'Right-click menus': GROUP_ORDER[1],
+    'Start, search and suggestions': GROUP_ORDER[3], 'Privacy': GROUP_ORDER[3],
+    'Startup and sign-in': GROUP_ORDER[5], 'Remote access': GROUP_ORDER[5], 'Office and OneDrive': GROUP_ORDER[5], 'System': GROUP_ORDER[5], 'System and power': GROUP_ORDER[5]
+  };
+  function regroup(config) {
+    const order = config.settings.categoryOrder, now = c => (Object.prototype.hasOwnProperty.call(GROUPS_WERE, c) ? GROUPS_WERE[c] : c);
+    if (!Array.isArray(order) || !(order.includes('Appearance and desktop') || order.includes('File Explorer: view'))) return config;
+    for (const i of config.items) if (i.category) i.category = now(i.category);
+    config.settings.categoryOrder = Array.from(new Set(GROUP_ORDER.concat(order.map(now))));
+    return config;
+  }
+
   // The words for the two states of an item: both, short and different, or none.
   function cleanLabels(l) {
     const on = isObj(l) ? text(l.on).trim().slice(0, 24) : '', off = isObj(l) ? text(l.off).trim().slice(0, 24) : '';
@@ -225,7 +242,7 @@
     for (const k of ['snapshotRoots', 'snapshotExcludes', 'categoryOrder']) if (s[k] !== undefined) { if (Array.isArray(s[k])) s[k] = s[k].filter(x => typeof x === 'string'); else delete s[k]; }
     if (s.folderRoot !== undefined && typeof s.folderRoot !== 'string') delete s.folderRoot;
     for (const kind of Object.keys(SETUP_KINDS)) { const key = SETUP_KINDS[kind].key; if (s[key] !== undefined) s[key] = cleanSetups(s[key], newId, kind); }
-    return { config: { schemaVersion: SCHEMA_VERSION, items, profiles, settings: s }, exportedAt: wrapped ? text(f.exportedAt) : '', skipped };
+    return { config: regroup({ schemaVersion: SCHEMA_VERSION, items, profiles, settings: s }), exportedAt: wrapped ? text(f.exportedAt) : '', skipped };
   }
 
   // ---------------------------------------------------------------- comparing a file with this library
@@ -328,7 +345,7 @@
     return out;
   }
 
-  const api = { FORMAT, FORMAT_VERSION, MOVED_TO_POWER_TAB, sig, cleanLabels, cleanSetups, dropMoved, extendsMine, build, read, compare, merge, replace, addStarter };
+  const api = { FORMAT, FORMAT_VERSION, MOVED_TO_POWER_TAB, sig, cleanLabels, cleanSetups, dropMoved, regroup, extendsMine, build, read, compare, merge, replace, addStarter };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Transfer = api;
 })(typeof window !== 'undefined' ? window : globalThis);
