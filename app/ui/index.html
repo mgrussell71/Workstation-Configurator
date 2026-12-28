@@ -43,6 +43,7 @@
     <div class="toolbar">
       <select id="libCategory"></select>
       <input id="libSearch" type="search" placeholder="Search names, paths, notes">
+      <label class="inline" id="libOnlyBox" title="Hide the settings this PC already has as Apply would set them"><input type="checkbox" id="libOnly"> Only what would change</label>
       <span class="spacer"></span>
       <button id="btnApply" class="primary" title="Set each checked item as its row says under Apply sets">Apply selected</button>
       <button id="btnTurnOff" title="Set each checked item to its other state, usually the Windows default. Undo selected instead puts back what this PC had.">Reverse selected</button>
@@ -174,7 +175,7 @@
     <div id="powerView"></div>
   </section>
   <section id="tab-browser" class="tab">
-    <p class="hint">One browser for web links and PDFs on this PC, no more "make me your default" reminders, and the page your browsers start with. The table starts with what this PC had at the last scan. Apply changes only what differs, and Undo puts back what this PC had.</p>
+    <p class="hint">One browser for web links and PDFs on this PC, no more "make me your default" reminders, and the page your browsers start with, such as LaunchPad. The table starts with what this PC had at the last scan. Apply changes only what differs, and Undo puts back what this PC had.</p>
     <div id="browserView"></div>
   </section>
 
@@ -189,7 +190,7 @@
 
     <div id="sub-profiles" class="subtab active">
       <div id="profHome">
-      <p class="hint">A profile is a snapshot of everything this app sets on a PC: the Library's settings, Folders, PATH, Power and Browser. Save one when a PC is set up the way you like, and apply it to a new PC. Open one to see it next to this PC and change it. Profiles are kept in your library, so Export carries them too.</p>
+      <p class="hint">A profile is a snapshot of everything this app sets on a PC: the Library's settings, Folders, PATH, Power and Browser. Save one when a PC is set up the way you like, and apply it to a new PC. Audit one to compare this PC with it, or open one to change it. Profiles are kept in your library, so Export carries them too.</p>
       <div class="card"><div class="row">
         <button id="btnSnapProfile" class="strong">Save this PC as a profile...</button>
         <span class="muted small">Uses the last scan (top right). Nothing on this PC changes.</span>
@@ -200,12 +201,14 @@
       <div id="profOpen" hidden>
         <div class="libhead">
           <div class="row"><button id="pfBack">Back to profiles</button><h3 id="pfName"></h3><span id="pfAbout" class="muted small"></span><span class="spacer"></span>
-            <label class="inline">Show <select id="pfShow"><option value="diff"></option><option value="in"></option><option value="all"></option></select></label></div>
+            <label class="inline auditonly" title="Hide the settings that match"><input type="checkbox" id="pfOnly"> Only what differs</label>
+            <label class="inline editonly">Show <select id="pfShow"><option value="diff"></option><option value="in"></option><option value="all"></option></select></label></div>
           <div class="row">
             <button id="pfApply" class="primary">Apply to this PC...</button>
-            <button id="pfSave" class="strong" title="Keep your changes in this profile. Nothing on this PC changes.">Save changes</button>
-            <button id="pfSaveAs">Save as new profile...</button>
-            <button id="pfReset" title="Show the profile as it was saved">Undo my changes</button>
+            <button id="pfEdit" class="auditonly" title="Change the profile before you save or apply it">Open to change it</button>
+            <button id="pfSave" class="strong editonly" title="Keep your changes in this profile. Nothing on this PC changes.">Save changes</button>
+            <button id="pfSaveAs" class="editonly">Save as new profile...</button>
+            <button id="pfReset" class="editonly" title="Show the profile as it was saved">Undo my changes</button>
             <span id="pfCount"></span>
           </div>
         </div>

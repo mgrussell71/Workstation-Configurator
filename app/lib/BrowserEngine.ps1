@@ -100,10 +100,47 @@ function Get-WcDefaultsPolicy {
     return [ordered]@{ path = $(if ($path) { $path } else { $null }); ours = ($path -eq (Get-WcDefaultsFile)); assoc = $assoc }
 }
 
+# The start page and home page Edge and Chrome really use. On a PC that no organization manages they ignore the policies
+# for these, and guard their own settings against other programs, so the app only reads them: the person sets them in the
+# browser. The profile used last counts. $UserData: the browser's data folder.
+function Get-WcOwnPages([string]$UserData) {
+    $out = [ordered]@{ read = $false; profile = 'Default'; home = ''; homeShown = $null; start = @() }
+    try {
+        Add-Type -AssemblyName System.Web.Extensions
+        $js = New-Object Web.Script.Serialization.JavaScriptSerializer -Property @{ MaxJsonLength = [int]::MaxValue; RecursionLimit = 1000 }
+        $load = {
+            param($f)
+            if (-not (Test-Path -LiteralPath $f -PathType Leaf)) { return $null }
+            $fs = New-Object IO.FileStream($f, [IO.FileMode]::Open, [IO.FileAccess]::Read, ([IO.FileShare]'ReadWrite, Delete'))
+            try { return $js.DeserializeObject((New-Object IO.StreamReader($fs, [Text.Encoding]::UTF8)).ReadToEnd()) } finally { $fs.Dispose() }
+        }
+        $dig = {
+            param($o, $keys)
+            foreach ($k in $keys) { if ($o -isnot [Collections.IDictionary] -or -not $o.ContainsKey($k)) { return $null }; $o = $o[$k] }
+            return , $o
+        }
+        $last = & $dig (& $load (Join-Path $UserData 'Local State')) @('profile', 'last_used')
+        if ("$last" -match '^[\w .\-]+$' -and (Test-Path -LiteralPath (Join-Path $UserData "$last"))) { $out.profile = "$last" }
+        $files = @('Secure Preferences', 'Preferences' | ForEach-Object { & $load (Join-Path $UserData "$($out.profile)\$_") } | Where-Object { $_ })
+        if (-not $files.Count) { return $out }
+        $get = { param($keys) foreach ($f in $files) { $v = & $dig $f $keys; if ($null -ne $v) { return , $v } }; return $null }
+        $isNew = & $get @('homepage_is_newtabpage')
+        if ($isNew -eq $false) { $out.home = [string](& $get @('homepage')) }
+        # $null: never chosen in the browser, so the policy an earlier version set (which counts for this one) decides.
+        $out.homeShown = & $get @('browser', 'show_home_button')
+        # 4: these pages. 6: these pages and the last session.
+        if ((& $get @('session', 'restore_on_startup')) -in 4, 6) { $out.start = @(& $get @('session', 'startup_urls') | ForEach-Object { $_ } | Where-Object { $_ } | ForEach-Object { [string]$_ }) }
+        $out.read = $true
+    } catch { }
+    return $out
+}
+
 function Get-WcBrowserTab {
     $reads = [ordered]@{}
     foreach ($r in $script:WcBrowserReads) { $reads["$($r[0])|$($r[1])"] = (Get-WcRegData $r[0] $r[1]) }
-    return [ordered]@{ browsers = @(Get-WcBrowsers); current = (Get-WcCurrentDefaults); policy = (Get-WcDefaultsPolicy); reg = $reads; file = (Get-WcDefaultsFile) }
+    $local = Join-Path (Get-WcUserProfileDir) 'AppData\Local'
+    $own = [ordered]@{ edge = (Get-WcOwnPages (Join-Path $local 'Microsoft\Edge\User Data')); chrome = (Get-WcOwnPages (Join-Path $local 'Google\Chrome\User Data')) }
+    return [ordered]@{ browsers = @(Get-WcBrowsers); current = (Get-WcCurrentDefaults); policy = (Get-WcDefaultsPolicy); own = $own; reg = $reads; file = (Get-WcDefaultsFile) }
 }
 
 # ---------------------------------------------------------------- the 'defaults' op

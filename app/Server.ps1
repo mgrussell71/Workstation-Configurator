@@ -39,6 +39,7 @@ $AppRoot = Split-Path $AppDir -Parent
 . (Join-Path $AppDir 'lib\FolderEngine.ps1')
 . (Join-Path $AppDir 'lib\PathEngine.ps1')
 . (Join-Path $AppDir 'lib\Updater.ps1')
+. (Join-Path $AppDir 'lib\LaunchPad.ps1')
 if ($TestFolderKey) {
     if ($TestFolderKey -notmatch '^HKCU\\Software\\WorkstationConfiguratorTest(\\|$)') { throw '-TestFolderKey must be under HKCU\Software\WorkstationConfiguratorTest.' }
     $script:WcUsfKey = "$TestFolderKey\User Shell Folders"
@@ -743,6 +744,8 @@ function Invoke-WcRequest($Ctx) {
             }
             'GET /api/browser/tab' { Send-WcJson $res 200 (Get-WcBrowserTab) }
             'POST /api/browser/browse' { Send-WcJson $res 200 @{ path = (Select-WcWebPage) } }
+            'POST /api/launchpad/browse' { Send-WcJson $res 200 @{ path = (Select-WcLaunchPadPlace) } }
+            'POST /api/launchpad/get' { Send-WcJson $res 200 (Install-WcLaunchPad ([string]$body.path)) }
             'POST /api/browser/check' { Send-WcJson $res 200 (Test-WcStartPage ([string]$body.page)) }
             'GET /api/power/tab' { Send-WcJson $res 200 (Get-WcPowerTab ([string]$req.QueryString['scheme'])) }
             'POST /api/snapshot/take' {

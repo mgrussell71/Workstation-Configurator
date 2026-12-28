@@ -8,6 +8,7 @@ $root = Split-Path $PSScriptRoot -Parent
 . (Join-Path $root 'app\lib\Common.ps1')
 . (Join-Path $root 'app\lib\RegistryEngine.ps1')
 . (Join-Path $root 'app\lib\PowerEngine.ps1')
+. (Join-Path $root 'app\lib\FolderEngine.ps1')
 . (Join-Path $root 'app\lib\BrowserEngine.ps1')
 
 $script:fail = 0

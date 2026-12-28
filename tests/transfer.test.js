@@ -292,6 +292,14 @@ t('a snapshot keeps its power, browser and start page through export and import'
   assert.strictEqual(got.page, '%OneDrive%\\Start\\start.html');
   assert.deepStrictEqual([got.items, got.off], [['a', 'f'], ['f']]);
 });
+t('which browsers use the start page is kept, and compared', () => {
+  const p = Object.assign(snap(undefined, undefined, 'https://a'), { pageIn: ['firefox', 'opera', 'edge'] });
+  const got = roundTrip(snapLib(p)).config.profiles[0];
+  assert.deepStrictEqual(got.pageIn, ['edge', 'firefox']);
+  assert.strictEqual(roundTrip(snapLib(snap(undefined, undefined, 'https://a'))).config.profiles[0].pageIn, undefined);
+  assert.strictEqual(T.compare(snapLib(got), roundTrip(snapLib(snap(undefined, undefined, 'https://a'))).config).profiles[0].state, 'differs');
+  assert.strictEqual(T.compare(snapLib(got), roundTrip(snapLib(p)).config).profiles[0].state, 'same');
+});
 t('odd snapshot parts are cleaned', () => {
   const got = roundTrip(snapLib(snap({ lid: 'x', standby: 'hibernate', evil: 1 }, { browser: 'opera', quiet: { edge: 'yes', firefox: false } }, 7))).config.profiles[0];
   assert.deepStrictEqual([got.power, got.browser, got.page], [{ standby: 'hibernate' }, { quiet: { firefox: false } }, undefined]);

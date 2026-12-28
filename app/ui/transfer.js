@@ -36,7 +36,7 @@
     return JSON.stringify([it.name, it.category || '', it.requires || 'none', it.notes || '', Object.keys(d).filter(k => d[k]).sort().map(k => [k, d[k]]), it.labels ? [it.labels.on, it.labels.off] : 0]);
   }
   const folderOf = it => { const o = (it.ops || []).find(x => x.action === 'folder'); return o ? low(o.folder) : ''; };
-  const profileSig = p => JSON.stringify([p.name, p.description || '', p.items.slice().sort(), p.off.slice().sort(), sorted(p.power || null), sorted(p.browser || null), p.page === undefined ? null : p.page]);
+  const profileSig = p => JSON.stringify([p.name, p.description || '', p.items.slice().sort(), p.off.slice().sort(), sorted(p.power || null), sorted(p.browser || null), p.page === undefined ? null : p.page].concat(p.page && Array.isArray(p.pageIn) && p.pageIn.length < BROWSERS.length ? [p.pageIn.slice().sort()] : []));
 
   // ---------------------------------------------------------------- export
   // pc (optional): { id, name, states } - adds a profile with what is On and Off on that PC.
@@ -149,11 +149,12 @@
   // ---------------------------------------------------------------- profiles
   // { id, name, description, items, off } - the library items and the state each is in (off: the ones in their reverse).
   // A profile saved from a PC (a snapshot) also has power (the values of a power setup), browser (those of a browser
-  // setup) and page (the start page; %OneDrive% stands for the OneDrive folder). Older copies keep only the first part.
+  // setup), page (the start page; %OneDrive% stands for the OneDrive folder) and pageIn (the browsers that use it; all when absent). Older copies keep only the first part.
   function cleanProfileParts(raw, p) {
     if (isObj(raw.power)) p.power = cleanSetupValues(raw.power);
     if (isObj(raw.browser)) p.browser = cleanBrowserValues(raw.browser);
     if (typeof raw.page === 'string') p.page = raw.page.trim().slice(0, 2000);
+    if (p.page && Array.isArray(raw.pageIn)) p.pageIn = BROWSERS.filter(b => raw.pageIn.includes(b));
     return p;
   }
   const sorted = v => (isObj(v) ? Object.keys(v).sort().map(k => [k, sorted(v[k])]) : v);

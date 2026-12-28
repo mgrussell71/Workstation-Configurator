@@ -10,7 +10,7 @@ Windows PowerShell 5.1 that ships with every Windows 11 install.
   a plain description, its state on this PC, and one-click Apply, Reverse and Undo. Add your own from `.reg` files, a registry key,
   or by watching what changes while you flip a switch in Windows Settings.
 - **Folders**: move Desktop, Documents, Downloads and the rest to OneDrive or another drive, with the files.
-- **Browser**: one default browser for web links and PDFs, no "make me your default" reminders, and your own start page.
+- **Browser**: one default browser for web links and PDFs, no "make me your default" reminders, and your own start page, such as LaunchPad.
 - **PATH**: make a program work from any command prompt.
 - **Power**: sleep or hibernate, lid and buttons, screen, Power mode, plugged in and on battery, in one table.
 - **Profiles**: save a PC as a snapshot and apply it to a new PC from one list. **Export / Import** moves your whole setup to
@@ -76,8 +76,8 @@ When there is a new release, a bar appears at the top:
 - A copy downloaded from GitHub as a zip shows *version unknown* until its first update.
 - A git checkout (a development copy) is never updated by the app: use `git pull`.
 
-The app talks to GitHub only for this (`api.github.com` to list releases and request one, which
-GitHub serves from `codeload.github.com`), and sends nothing about you or your PC.
+The app talks to GitHub only for this and when you click **Get LaunchPad...** (`api.github.com` to list releases and request one, which
+GitHub serves from `codeload.github.com`; LaunchPad comes from `raw.githubusercontent.com`), and sends nothing about you or your PC.
 
 ## Where your settings live
 
@@ -122,6 +122,8 @@ not applied, it asks whether to keep them.
 - **Status**: each row shows the state this PC had at the last scan, **Not set** (nothing is stored, so Windows uses its default) or what it has instead: **Partly On (1 of 2 values)** when
   only some of its values are there, **Another value** when it is something else. Point at it to see which. A tick means it is
   already as Apply would set it. Items without a reverse show Applied / Partly applied / Not applied.
+- **Only what would change** (next to the search box) hides every setting this PC already has as Apply would set it. What you apply
+  from there stays listed until the next **Scan this PC**, so you can still undo it.
 - **Apply selected**: sets each selected item as its row says. **Reverse selected** sets them to their other state, usually the Windows
   default. The values they replace are saved first.
 - **Undo selected**: restores the values from before the item was first applied on this PC, whichever state that was.
@@ -189,9 +191,17 @@ Saved Games, Links, Contacts, Searches) to one place, such as a folder in OneDri
   PDFs. The app uses Microsoft's way for organizations (a default associations file in `%ProgramData%\Workstation Configurator`
   and the policy that points at it), so Windows sets it at the next sign-in and again at every sign-in, for every user of the PC.
 - **Asks to be the default**: turn off each browser's reminder to make it the default.
-- **Start page**: a web address or a file (such as your own `start.html`), chosen on each PC. It becomes the home page (the home button)
-  and the page a new window opens with. You can still change them in each browser. A new tab still opens the browser's own page: Edge
-  and Chrome use a new tab page set this way only on PCs managed by an organization, and Firefox has none to set. Browsers show "Managed by your organization" once these are set, because they are policies.
+- **Start page**: a web address or a file of your own, for the home button and the page a browser starts with. Each browser says what it
+  really uses now, and you choose per browser.
+  - **Firefox** takes the page from this app (a policy; you can still change it in Firefox).
+  - **Edge and Chrome** ignore such policies on PCs that no organization manages, and guard their own settings against other programs. So
+    **Set it up...** shows the steps with Copy buttons, and **Check again** reads the browser's own settings to see that it worked.
+    The app only reads them, for the browser profile used last. It is needed once on each PC.
+  - A new tab still opens the browser's own page.
+- **Get LaunchPad...** downloads the newest [LaunchPad](https://github.com/mgrussell71/LaunchPad), a start page in one HTML file, to a place you
+  choose, and fills it in as the start page. A LaunchPad that is already there is never overwritten, because your links and notes are inside
+  it: it is used as it is and updates itself. Undo on this tab leaves the file alone.
+- Browsers show "Managed by your organization" once policies are set here.
 - Windows opens links from Widgets, Windows Search and Copilot in Edge whatever the default is (except in the European Economic Area).
 - **Save as setup...** keeps the browser and the reminders for your other PCs. **Undo** puts back what this tab changed.
 **Profiles**, in two parts:
@@ -201,6 +211,8 @@ Saved Games, Links, Contacts, Searches) to one place, such as a folder in OneDri
     `%OneDrive%\...`, so it works on PCs where OneDrive is somewhere else. Rows you changed but have not applied are not in it.
   - **Apply to this PC...** lists every change the profile would make on this PC, by tab. Untick what you want to leave as it is; one
     Apply does the rest, and Undo on each tab puts back what this PC had. A start page file that this PC does not have is left unticked.
+  - **Audit** compares this PC with the profile and changes nothing: how many settings match, differ or could not be checked, with
+    this PC's value next to the profile's. Tick **Only what differs** to hide everything that matches.
   - **Open** shows the profile next to this PC: what differs, everything in the profile, or all settings. Change any row, or set it to
     *Leave as it is* to take it out of the profile. **Apply to this PC...** uses what the table shows, saved or not; **Save changes**
     keeps it in the profile and **Save as new profile...** in another one.
@@ -260,8 +272,8 @@ Groups are listed in the order given by `settings.categoryOrder` (an array of ca
 alphabetically.
 
 A profile lists its item ids in `items`; ids also listed in `off` are applied in their reverse state. A profile saved from a PC
-also has `power` (the values of a power setup), `browser` (`{ browser, quiet }`, like a browser setup) and `page` (the start page;
-`%OneDrive%` stands for the OneDrive folder). Copies of the app from before these were added keep only `items` and `off`.
+also has `power` (the values of a power setup), `browser` (`{ browser, quiet }`, like a browser setup), `page` (the start page;
+`%OneDrive%` stands for the OneDrive folder) and `pageIn` (the browsers that use it: `edge`, `chrome`, `firefox`; all when absent). Copies of the app from before these were added keep only `items` and `off`.
 
 `power` ops set a power setting in the plan that is **active when you apply** (like `powercfg ... SCHEME_CURRENT`)
 and take effect immediately. `subgroup` / `setting` are GUIDs or powercfg aliases; `ac` (plugged in) and `dc`
@@ -302,6 +314,7 @@ The app does not try to bypass your organization's policies.
 powershell -File tests\Test-RegistryEngine.ps1   # sandbox key only: HKCU\Software\WorkstationConfiguratorTest
 powershell -File tests\Test-PowerEngine.ps1      # reads power settings; nudges one value by 1 s, then restores it
 powershell -File tests\Test-BrowserEngine.ps1    # reads browsers and default apps; writes nothing
+powershell -File tests\Test-LaunchPad.ps1        # fake GitHub, temp folders; reads no real browser. -Online gets the real LaunchPad into a temp folder
 powershell -File tests\Test-FolderEngine.ps1     # scratch key HKCU\Software\WcTest-Folders + temp folders; redirects nothing
 powershell -File tests\Test-PathEngine.ps1       # scratch key HKCU\Software\WcTest-Path + temp folders; the real PATH is not touched
 powershell -File tests\Test-ServerLife.ps1       # starts and stops its own servers (temp library): restart, closing pages, long jobs

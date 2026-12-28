@@ -126,6 +126,8 @@
   const state = {
     info: null,
     config: null,
+    onlyChanges: false,   // Library: show only what Apply would change
+    listed: new Set(),    // the items that view has shown since the last manual scan
     status: {},           // itemId -> status result
     undoIds: new Set(),
     selected: new Set(),
@@ -407,9 +409,10 @@
 
   // Neither state, but something is stored: say what, as { word, why }. A state counts as partly there when this PC has a
   // stored value that belongs to it and not to the other one; a value that is just absent proves nothing.
+  const UNREAD = 'Could not be read';
   function customState(it, st) {
     const sides = { on: [it.ops, st.ops || []], off: [it.offOps || [], st.offOps || []] };
-    if (sides.on[1].concat(sides.off[1]).some(o => o.status === 'error')) return { word: 'Could not be read', why: 'Part of this setting could not be read on this PC.' };
+    if (sides.on[1].concat(sides.off[1]).some(o => o.status === 'error')) return { word: UNREAD, why: 'Part of this setting could not be read on this PC.' };
     const proves = (w, other) => {
       const theirs = new Set(sides[other][0].map(o => JSON.stringify(o)));
       return sides[w][0].some((o, i) => { const r = sides[w][1][i]; return r && r.status === 'match' && (r.current || o.action === 'createKey') && !theirs.has(JSON.stringify(o)); });
@@ -613,9 +616,23 @@
   }
 
   // ------------------------------------------------------------------ library
+  // Only what would change: the items Apply would change on this PC, and those the scan could not tell. One that was listed
+  // stays until the next Scan this PC, so what you just applied is still there to look at or undo.
+  function wouldChange(it) {
+    const s = isInWantedState(it);
+    if (s === false) state.listed.add(it.id);
+    return s !== true || state.listed.has(it.id);
+  }
+  function setOnlyChanges(on) {
+    state.onlyChanges = on;
+    state.listed.clear();
+    $('#libOnly').checked = on;
+    renderLibrary();
+  }
   function visibleItems() {
     let items = state.config.items;
     if (state.category) items = items.filter(i => (i.category || 'Uncategorized') === state.category);
+    if (state.onlyChanges) items = items.filter(wouldChange);
     const q = state.search.trim().toLowerCase();
     if (q) {
       items = items.filter(i => [i.name, i.category, i.notes].concat(Object.values(i.details || {}), (i.ops || []).map(o => isPath(o) ? scopeLabel(o.scope) + ' ' + o.dir : isFolder(o) ? folderLabel(o.folder) + ' ' + o.path : isHib(o) ? 'powercfg' : isPower(o) ? powerName(o) + ' ' + o.subgroup + ' ' + o.setting : o.path + ' ' + (o.name || ''))).join(' ').toLowerCase().includes(q));
@@ -636,7 +653,8 @@
     if (!state.config.items.length) {
       list.innerHTML = `<div class="empty">Your library is empty.<br>Use <b>Add settings</b> to import .reg files, read keys from this PC, or watch for changes.</div>`;
     } else if (!items.length) {
-      list.innerHTML = '<div class="empty">No items match the current filters.</div>';
+      list.innerHTML = state.onlyChanges && !state.category && !state.search.trim() ? '<div class="empty">Nothing would change: this PC already has every setting as Apply would set it.</div>'
+        : '<div class="empty">No items match the current filters.</div>';
     } else {
       const groups = new Map();
       for (const it of items) {
@@ -688,7 +706,7 @@
     const vis = visibleItems();
     const sel = selectedVisible();
     const undoable = sel.filter(i => state.undoIds.has(i.id));
-    $('#libSummary').textContent = `${vis.length} item${vis.length === 1 ? '' : 's'} shown, ${sel.length} selected` + (state.checking ? ' - checking this PC...' : '');
+    $('#libSummary').textContent = `${vis.length}${vis.length < state.config.items.length ? ' of ' + state.config.items.length : ''} item${state.config.items.length === 1 ? '' : 's'} shown, ${sel.length} selected` + (state.checking ? ' - checking this PC...' : '');
     $('#btnApply').disabled = !sel.length;
     $('#btnUndo').disabled = !undoable.length;
     $('#btnApply').textContent = sel.length ? `Apply selected (${sel.length})` : 'Apply selected';
@@ -765,6 +783,7 @@
         part('Browser', loadBrowserTab(keepBr))
       ]);
       state.checking = false;
+      if (manual) state.listed.clear();
       state.scannedAt = new Date();
       state.scanErrors = errs;
       renderScanStamp(); updateSummary();
@@ -1453,7 +1472,7 @@
     let h = `<table class="items power"><colgroup><col><col class="c-pfact"></colgroup><thead><tr><th>Profile</th><th></th></tr></thead><tbody>`;
     for (const p of ps) {
       h += `<tr class="item"><td class="name"><b>${esc(p.name)}</b>${p.description ? `<div class="notes">${esc(p.description)}</div>` : ''}<div class="notes">${esc(profileParts(p))}</div></td>
-        <td class="actions"><button class="small" data-pfopen="${esc(p.id)}" title="See it next to this PC, change it, save it or apply it">Open</button><button class="primary small" data-pfapply="${esc(p.id)}">Apply to this PC...</button><button class="small" data-pfrename="${esc(p.id)}">Rename</button><button class="small ghost danger" data-pfdel="${esc(p.id)}">Delete</button></td></tr>`;
+        <td class="actions"><button class="small" data-pfaudit="${esc(p.id)}" title="Compare this PC with it, setting by setting. Nothing changes.">Audit</button><button class="small" data-pfopen="${esc(p.id)}" title="See it next to this PC, change it, save it or apply it">Open</button><button class="primary small" data-pfapply="${esc(p.id)}">Apply to this PC...</button><button class="small" data-pfrename="${esc(p.id)}">Rename</button><button class="small ghost danger" data-pfdel="${esc(p.id)}">Delete</button></td></tr>`;
     }
     $('#profList').innerHTML = h + '</tbody></table>';
   }
@@ -1489,11 +1508,12 @@
     let p = list.find(x => x.name.toLowerCase() === name.toLowerCase());
     if (!p) { p = { id: newProfileId() }; list.push(p); }
     Object.assign(p, { name, description: `Saved on ${state.info.machine}, ${day}`, items, off });
-    delete p.power; delete p.browser; delete p.page;
+    delete p.power; delete p.browser; delete p.page; delete p.pageIn;
     if (state.pw) p.power = pwSetupFromForm(state.pw.base);
     if (state.br) {
       p.browser = { browser: state.br.init.browser, quiet: Object.assign({}, state.br.base.quiet) };
       p.page = toOneDrive(state.br.base.page);
+      if (p.page) p.pageIn = state.br.read.browsers.map(b => b.kind).filter(k => { const u = brUses(state.br.read, k, state.br.base.page); return u.start && u.home; });
     }
     await saveConfig();
     renderProfiles();
@@ -1523,17 +1543,20 @@
   // state.prof = { id, draft, base, show, touched }. The draft is a copy: Save changes writes it to the library, Apply uses
   // it as it is, saved or not. What the draft leaves out ("Leave as it is") stays as each PC has it.
   const PF_LEAVE = 'Leave as it is';
+  // The browsers a profile gives its start page. Profiles from before this was kept: all of them.
+  const pfPageIn = p => (Array.isArray(p.pageIn) ? p.pageIn : Object.keys(BR_NAMES));
   const pfClone = x => JSON.parse(JSON.stringify(x));
   const pfSig = p => {
     const s = v => (v && typeof v === 'object' && !Array.isArray(v) ? Object.keys(v).sort().map(k => [k, s(v[k])]) : v);
-    return JSON.stringify([p.items.slice().sort(), p.off.slice().sort(), s(p.power || {}), s(p.browser || {}), typeof p.page === 'string' ? p.page : null]);
+    return JSON.stringify([p.items.slice().sort(), p.off.slice().sort(), s(p.power || {}), s(p.browser || {}), typeof p.page === 'string' ? p.page : null, p.page ? pfPageIn(p).slice().sort() : null]);
   };
   const pfDirty = () => !!state.prof && pfSig(state.prof.draft) !== state.prof.base;
 
-  async function openProfile(p) {
+  // audit: the same table to read only. It starts with all the profile holds; Only what differs hides the rest.
+  async function openProfile(p, audit) {
     if (!(await lastScan())) return;
     $('#profResult').innerHTML = '';
-    state.prof = { id: p.id, draft: pfClone(p), base: pfSig(p), show: 'diff', touched: new Set() };
+    state.prof = { id: p.id, draft: pfClone(p), base: pfSig(p), show: audit ? 'in' : 'diff', touched: new Set(), audit: !!audit };
     renderProfiles();
     $('main').scrollTop = 0;
   }
@@ -1543,7 +1566,9 @@
     renderProfiles();
   }
 
-  // Each row: { key, name, note, now, control, diff, away, inProfile }. away: this PC does not have it, so nothing changes here.
+  // Each row: { key, name, note, now, control, diff, away, unread, hand, info, inProfile }. hand: only
+  // you can change it, in the browser. info: belongs to the rows below it and is not counted. away: this PC does not have it, so nothing
+  // changes here. unread: the scan could not tell how this PC has it.
   function pfSections() {
     const d = state.prof.draft, out = [];
     const pick = (key, cur, choices, label, leave) => {
@@ -1562,7 +1587,7 @@
         key: 'item:' + it.id, name: it.name, note: firstLine(it.notes),
         now: !st ? 'Not checked' : !st.state ? STATUS[st.status] || st.status : isUnset(st) ? 'Not set' : custom ? custom.word : stateWord(it, st.state), why: custom ? custom.why : '',
         control: pick('item:' + it.id, to, (hasOff(it) ? stateOrder(it) : ['on']).map(w => [w, word(w)]), it.name),
-        diff: jobs.has(it.id), inProfile: to !== null
+        diff: jobs.has(it.id), unread: !st || st.status === 'error' || !!custom && custom.word === UNREAD, inProfile: to !== null
       };
       const c = it.category || 'Uncategorized';
       if (isFolderItem(it)) tail.Folders.push(row);
@@ -1660,10 +1685,22 @@
     }
     const has = typeof d.page === 'string', own = 'Each browser\'s own';
     const which = !has ? null : d.page || state.prof.pagePicked ? 'page' : 'own';
-    rows.push({ key: 'page', name: 'Start page', note: '%OneDrive% stands for the OneDrive folder of each PC.', now: base.page ? toOneDrive(base.page) : own, diff: marks.has('page'), inProfile: has,
+    rows.push({ key: 'page', name: 'Start page', note: '%OneDrive% stands for the OneDrive folder of each PC.', now: base.page ? toOneDrive(base.page) : own, info: true, diff: false, inProfile: has,
       control: pick('page', which, [['own', own], ['page', 'This page:']], 'Start page') +
         (which === 'page' ? `<div class="row pfpage"><input id="pfPage" class="mono grow" spellcheck="false" aria-label="Address of the start page" placeholder="https://... or C:\\...\\start.html" value="${esc(d.page)}"><button id="pfBrowse" class="small">Browse...</button></div>` : '') });
-    return { title: 'Browser', rows };
+    // Which browsers use it: Firefox takes it from this app, Edge and Chrome only from you.
+    const at = has ? fromOneDrive(d.page) : '', using = [];
+    for (const k of kinds) {
+      if (!here(k) || (has && !d.page && k !== 'firefox')) continue;
+      const u = brUses(r, k, at), name = `${nameOf(k)} uses the start page`, wants = !!d.page && pfPageIn(d).includes(k);
+      const now = u.now.split('\n').map(x => x.replace(/^(When it starts: |Home button: )?(.*)$/, (m, a, b) => (a || '') + toOneDrive(b))).join('\n');
+      if (has && !d.page) using.push({ key: 'use:' + k, name, now, control: esc(state.prof.pagePicked ? '' : 'No, its own pages'), diff: marks.has('page'), inProfile: true });
+      else using.push({ key: 'use:' + k, name, now, control: d.page ? pick('use:' + k, wants ? 'page' : null, [['page', 'Yes']], name) : '', unread: !u.read,
+        hand: k !== 'firefox', note: wants && k !== 'firefox' && !(u.start && u.home) ? 'You set this in the browser: the Browser tab shows how.' : '',
+        diff: wants && (k === 'firefox' ? marks.has('page') : !(u.start && u.home)), inProfile: wants });
+    }
+    rows[rows.length - 1].lead = using.map(x => x.key);
+    return { title: 'Browser', rows: rows.concat(using) };
   }
 
   // A choice in the table goes into the draft. '' = leave it as it is: the profile then says nothing about it.
@@ -1677,7 +1714,11 @@
       if (value === 'off') d.off.push(rest);
     } else if (kind === 'page') {
       s.pagePicked = value === 'page';
+      delete d.pageIn;
       if (!value) delete d.page; else if (value === 'own') d.page = ''; else d.page = d.page || toOneDrive(state.br.base.page);
+    } else if (kind === 'use') {
+      const on = pfPageIn(d).filter(x => x !== rest).concat(value ? [rest] : []);
+      if (Object.keys(BR_NAMES).every(x => on.includes(x))) delete d.pageIn; else d.pageIn = on;
     } else if (kind === 'browser') {
       const v = d.browser = d.browser || {};
       if (k === 'browser') { if (value) v.browser = value; else delete v.browser; }
@@ -1710,15 +1751,31 @@
   }
 
   // The bar above the table. Kept apart from the rows, so typing an address does not redraw the field.
-  function pfBar(sections) {
-    const s = state.prof, all = sections.flatMap(x => x.rows), n = all.filter(x => x.diff).length, dirty = pfDirty();
+  function pfBar(sections, blind) {
+    const s = state.prof, all = sections.flatMap(x => x.rows).filter(x => !x.info), dirty = pfDirty();
+    const differs = all.filter(x => x.diff).length, hand = all.filter(x => x.diff && x.hand).length, n = differs - hand;
+    $('#profOpen').classList.toggle('audit', s.audit);
+    $('#pfOnly').checked = s.show === 'diff';
     $('#pfName').textContent = s.draft.name;
     $('#pfAbout').textContent = [s.draft.description, profileParts(s.draft)].filter(Boolean).join(' \u00b7 ');
-    $('#pfCount').innerHTML = (n ? `<span class="st warn">Applying it changes ${plural(n, 'setting')} on ${esc(state.info.machine)}</span>` : `<span class="st ok">${esc(state.info.machine)} matches this profile</span>`) +
+    $('#pfCount').innerHTML = (n ? `<span class="st warn">Applying it changes ${plural(n, 'setting')} on ${esc(state.info.machine)}</span>` : `<span class="st ok">${hand ? 'Apply has nothing left to change on ' + esc(state.info.machine) : esc(state.info.machine) + ' matches this profile'}</span>`) +
+      (hand ? ` <span class="st warn">${plural(hand, 'start page')} for you to set in the browser</span>` : '') +
       (dirty ? ' <span class="st warn">Your changes are not saved</span>' : '');
-    $('#pfApply').disabled = !n && !sections.some(x => x.more);
+    const more = sections.some(x => x.more);
+    if (s.audit) {
+      const has = all.filter(x => x.inProfile), num = f => has.filter(f).length;
+      const away = num(x => x.away), unread = num(x => !x.away && x.unread), differ = num(x => !x.away && !x.unread && x.diff), ok = has.length - away - unread - differ;
+      $('#pfName').textContent = 'Audit: ' + s.draft.name;
+      $('#pfCount').innerHTML = (!has.length ? '<span class="st warn">Nothing in this profile could be compared</span>'
+        : !differ && !unread && !blind && !more ? `<span class="st ok">${esc(state.info.machine)} matches this profile: ${plural(ok, 'setting')}</span>`
+        : `<span class="st ${differ || more ? 'warn' : 'ok'}">${esc(state.info.machine)}: ${differ} of ${plural(has.length - away, 'setting')} ${differ === 1 ? 'differs' : 'differ'}, ${ok} ${ok === 1 ? 'matches' : 'match'}</span>`) +
+        (unread ? ` <span class="st warn">${unread} could not be checked</span>` : '') + (blind ? ' <span class="st warn">Part of the profile could not be compared, see below</span>' : '') +
+        (away ? ` <span class="muted">${away} not used on this PC</span>` : '') +
+        ` <span class="muted">Compared with the scan of ${esc(state.scannedAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))}</span>`;
+    }
+    $('#pfApply').disabled = !n && !more;
     $('#pfSave').disabled = $('#pfReset').disabled = !dirty;
-    for (const [v, t] of [['diff', `What differs from this PC (${n})`], ['in', `Everything in the profile (${all.filter(x => x.inProfile).length})`], ['all', `All settings (${all.length})`]]) $(`#pfShow option[value=${v}]`).textContent = t;
+    for (const [v, t] of [['diff', `What differs from this PC (${differs})`], ['in', `Everything in the profile (${all.filter(x => x.inProfile).length})`], ['all', `All settings (${all.length})`]]) $(`#pfShow option[value=${v}]`).textContent = t;
     $('#pfShow').value = s.show;
   }
 
@@ -1731,29 +1788,36 @@
     // The library changed (an import, a deleted setting): show the new version, unless you have changes of your own.
     if (pfSig(saved) !== s.base && !pfDirty()) { s.draft = pfClone(saved); s.base = pfSig(saved); }
     const sections = pfSections();
-    pfBar(sections);
+    const gone = s.draft.items.filter(id => !itemById(id)).length;
+    const blind = gone > 0 || (!state.pw && !!s.draft.power) || (!state.br && (!!s.draft.browser || typeof s.draft.page === 'string'));
+    pfBar(sections, blind);
     const a = document.activeElement, focus = a && a.dataset && a.dataset.pf, top = $('main').scrollTop;
     let h = '';
-    const gone = s.draft.items.filter(id => !itemById(id)).length;
     if (gone) h += `<div class="banner warn"><div>${plural(gone, 'setting')} in this profile ${gone === 1 ? 'is' : 'are'} no longer in your library and ${gone === 1 ? 'is' : 'are'} left out.</div></div>`;
     if (!state.pw && s.draft.power) h += '<div class="banner warn"><div>The power settings of this PC could not be read, so that part is not shown. It stays in the profile.</div></div>';
     if (!state.br && (s.draft.browser || typeof s.draft.page === 'string')) h += '<div class="banner warn"><div>The browsers of this PC could not be read, so that part is not shown. It stays in the profile.</div></div>';
     let shown = 0;
     for (const sec of sections) {
-      const rows = sec.rows.filter(x => s.show === 'all' || s.touched.has(x.key) || (s.show === 'in' ? x.inProfile : x.diff));
+      const see = x => s.show === 'all' || s.touched.has(x.key) || (s.show === 'in' ? x.inProfile : x.diff || (x.unread && x.inProfile));
+      const rows = sec.rows.filter(x => see(x) || (x.lead && x.inProfile && sec.rows.some(y => x.lead.includes(y.key) && see(y))));
       if (!rows.length && !sec.more) continue;
       shown += rows.length;
       h += `<table class="items power pf"><colgroup><col class="c-pwname"><col class="c-pfnow"><col><col class="c-pwmark"></colgroup>
         <thead><tr><th>${esc(sec.title)}</th><th>This PC now</th><th>In the profile</th><th></th></tr></thead><tbody>`;
       for (const x of rows) {
         h += `<tr class="item" data-row="${esc(x.key)}"><td class="name"><b>${esc(x.name)}</b>${x.note ? `<div class="notes">${esc(x.note)}</div>` : ''}</td><td class="pfnow">${esc(x.now)}${x.why ? `<div class="notes">${esc(x.why)}</div>` : ''}</td><td>${x.control}</td>
-          <td>${x.away ? '<span class="pill none" title="This PC does not have it, so nothing changes here">Not used here</span>' : x.diff ? '<span class="pill other" title="Applying the profile changes this on this PC">Changes</span>' : x.inProfile ? '<span class="pill applied" title="This PC already has it">Same</span>' : ''}</td></tr>`;
+          <td>${x.info ? '' : x.away ? '<span class="pill none" title="This PC does not have it, so nothing changes here">Not used here</span>' : x.unread && x.inProfile ? '<span class="pill partial" title="The scan could not read this setting on this PC">Not checked</span>' : s.audit && x.diff ? '<span class="pill other" title="This PC has it differently">Differs</span>' : x.diff && x.hand ? '<span class="pill other" title="Only you can change it, in the browser. The Browser tab shows how.">By hand</span>' : x.diff ? '<span class="pill other" title="Applying the profile changes this on this PC">Changes</span>' : x.inProfile ? '<span class="pill applied" title="This PC already has it">Same</span>' : ''}</td></tr>`;
       }
       if (sec.notes && sec.notes.length) h += `<tr><td colspan="4" class="notes">${sec.notes.map(esc).join('<br>')}</td></tr>`;
       h += '</tbody></table>';
     }
-    if (!shown) h += `<div class="empty">${s.show === 'diff' ? 'Nothing differs. Choose Everything in the profile above to see or change what it holds.' : 'Nothing here yet. Choose All settings above to add some.'}</div>`;
+    if (!shown) h += `<div class="empty">${s.show === 'diff' ? s.audit ? 'Nothing differs. Untick Only what differs to see all that was compared.' : 'Nothing differs. Choose Everything in the profile above to see or change what it holds.' : 'Nothing here yet. Choose All settings above to add some.'}</div>`;
     $('#pfRows').innerHTML = h;
+    if (s.audit) {   // to read only: the choices become words
+      $$('#pfRows select').forEach(e => { const t = document.createElement('span'); t.textContent = e.selectedOptions.length ? e.selectedOptions[0].textContent : ''; e.replaceWith(t); });
+      const page = $('#pfPage');
+      if (page) { const t = document.createElement('code'); t.textContent = page.value; page.parentElement.replaceWith(t); }
+    }
     $('main').scrollTop = top;
     if (focus) { const e = $$('#pfRows [data-pf]').find(x => x.dataset.pf === focus); if (e) e.focus({ preventScroll: true }); }
   }
@@ -1762,10 +1826,11 @@
   function pfStore(p) {
     const d = pfClone(state.prof.draft), items = d.items.filter(id => itemById(id));
     Object.assign(p, { items, off: d.off.filter(id => items.includes(id)) });
-    delete p.power; delete p.browser; delete p.page;
+    delete p.power; delete p.browser; delete p.page; delete p.pageIn;
     if (d.power) p.power = Transfer.cleanSetups([{ id: 'x', name: 'x', values: d.power }], randId)[0].values;
     if (d.browser) p.browser = Transfer.cleanSetups([{ id: 'x', name: 'x', values: d.browser }], randId, 'browser')[0].values;
     if (typeof d.page === 'string') p.page = toOneDrive(d.page.trim());
+    if (p.page && Array.isArray(d.pageIn)) p.pageIn = d.pageIn.slice();
     Object.assign(state.prof, { id: p.id, draft: pfClone(p), base: pfSig(p), pagePicked: false });
   }
   async function pfSave() {
@@ -1809,7 +1874,7 @@
     // Web links already open in that browser: nothing to change, even if this app does not keep it yet.
     const r = state.br.read;
     if (!state.br.base.browser && form.browser === brKindOf(r, r.current.http && r.current.http.progId)) form.browser = '';
-    if (typeof p.page === 'string') form.page = fromOneDrive(p.page);
+    if (typeof p.page === 'string' && (!p.page || pfPageIn(p).includes('firefox'))) { form.page = fromOneDrive(p.page); form.firefox = !!p.page; }
     return { form, note };
   }
 
@@ -1828,7 +1893,11 @@
     if ((p.browser || typeof p.page === 'string') && state.br) {
       const { form, note } = profileBrowserForm(p);
       if (note) out.notes.push(note);
-      if (typeof p.page === 'string') {
+      if (p.page) {
+        const at = fromOneDrive(p.page), left = state.br.read.browsers.filter(b => b.kind !== 'firefox' && pfPageIn(p).includes(b.kind)).filter(b => { const u = brUses(state.br.read, b.kind, at); return !(u.start && u.home); });
+        if (left.length) out.notes.push(`${left.map(b => b.name).join(' and ')} ${left.length === 1 ? 'takes its' : 'take their'} start page only from you. The Browser tab shows how to set it.`);
+      }
+      if (p.page && form.firefox) {
         const page = form.page;
         if (page.startsWith(ONEDRIVE_VAR)) out.pageWarn = `This PC has no OneDrive folder, so the start page ${p.page} cannot be found.`;
         else if (page && !isWebAddress(page)) {
@@ -1846,7 +1915,7 @@
     const plan = await busy('Comparing the profile with this PC...', () => profilePlan(p));
     if (!plan) return;
     const { jobs, pw, br, notes, pageWarn } = plan;
-    if (!jobs.length && !pw.length && !br.length) { toast(`${state.info.machine} already matches "${p.name}".` + (notes.length ? '\n' + notes.join('\n') : '')); return; }
+    if (!jobs.length && !pw.length && !br.length) { toast((notes.length ? `Apply has nothing to change on ${state.info.machine}.\n` + notes.join('\n') : `${state.info.machine} already matches "${p.name}".`)); return; }
     const admin = state.info.isAdmin;
     const folderJobs = jobs.filter(j => opsFor(j.item, j.to).some(isFolder));
     let plans = [], policy = null;
@@ -1859,7 +1928,7 @@
     const section = (title, lines) => (lines.length ? `<h3 class="fphead">${title}</h3>` + lines.join('') : '');
     const brName = it => {
       if (it.id === 'brw-default') { const a = it.ops[0].assoc[0]; return `Default browser: <b>${esc(a ? a.app : '')}</b>`; }
-      if (it.id === 'brw-pages') return 'Start page';
+      if (it.id === 'brw-pages') return esc(it.name);
       return 'Reminders to make a browser the default';
     };
     let body = `<p>Make <b>${esc(state.info.machine)}</b> match the profile <b>${esc(p.name)}</b>. Untick anything you want to leave as it is.</p>` +
@@ -2236,6 +2305,7 @@
   }
 
   // Every change to make, as ops, grouped into the built-in items that Apply runs in order.
+  const BR_OLD_NAME = 'Old start page settings that Edge and Chrome ignore: removed';
   // form: the values to reach (the table's, unless a profile gives others); planRead: the reading of the plan they go to.
   function pwPlanOps(form, planRead) {
     const { read: r, base } = state.pw, rp = planRead || state.pw.plan, f = form || state.pw.form;
@@ -2592,9 +2662,10 @@
 
   // ------------------------------------------------------------------ browser
   // One browser for web links and PDFs (Windows' default associations file and policy, applied at every sign-in), the
-  // browsers' own "make me your default" reminders, and the page they start with (Edge and Chrome: recommended policies,
-  // so it can still be changed in the browser; Firefox: its home page policy, not locked). Built-in items brw-*, never in
-  // the library, so Undo and the logs work as everywhere else. GET /api/browser/tab reads it (part of the scan).
+  // browsers' own "make me your default" reminders, and the page they start with. Only Firefox takes that page from an app
+  // (its home page policy, not locked). Edge and Chrome ignore such policies on PCs no organization manages and guard their
+  // own settings, so the tab reads what they really use (r.own) and shows the steps to set it by hand. Built-in items brw-*,
+  // never in the library, so Undo and the logs work as everywhere else. GET /api/browser/tab reads it (part of the scan).
   const BR = {
     ids: ['brw-default', 'brw-quiet', 'brw-pages'],
     edge: 'HKLM\\SOFTWARE\\Policies\\Microsoft\\Edge',
@@ -2607,14 +2678,15 @@
     chrome: [[BR.chrome, 'DefaultBrowserSettingEnabled', 0]],
     firefox: [[BR.firefox, 'DontCheckDefaultBrowser', 1]]
   };
-  // The start page for one browser: [path, name, kind, value]. Not the new tab page: Edge and Chrome use theirs only on PCs
-  // managed by an organization, and Firefox has none to set.
-  function brPageValues(kind, url) {
-    if (kind === 'firefox') { const k = BR.firefox + '\\Homepage'; return [[k, 'URL', 'String', url], [k, 'StartPage', 'String', 'homepage'], [k, 'Locked', 'DWord', 0]]; }
-    const k = BR[kind] + '\\Recommended';
-    return [[k, 'HomepageLocation', 'String', url], [k, 'HomepageIsNewTabPage', 'DWord', 0], [k, 'ShowHomeButton', 'DWord', 1], [k, 'RestoreOnStartup', 'DWord', 4],
-      [k + '\\RestoreOnStartupURLs', '1', 'String', url]];
+  // Firefox's start page: [path, name, kind, value].
+  function brFirefoxValues(url) {
+    const k = BR.firefox + '\\Homepage';
+    return [[k, 'URL', 'String', url], [k, 'StartPage', 'String', 'homepage'], [k, 'Locked', 'DWord', 0]];
   }
+  // What earlier versions set for Edge and Chrome, which ignore it. Taken away with the next change on the tab. The one they
+  // do follow, ShowHomeButton, stays: the home button may be on only because of it.
+  const BR_OLD = ['edge', 'chrome'].flatMap(k => ['HomepageLocation', 'HomepageIsNewTabPage', 'RestoreOnStartup', 'NewTabPageLocation'].map(n => [BR[k] + '\\Recommended', n])
+    .concat([[BR[k] + '\\Recommended\\RestoreOnStartupURLs', '1']]));
   const brReg = (r, path, name) => { const v = r.reg[path + '|' + name]; return v === undefined ? null : v; };
   // A file path becomes a file:/// address; a web address stays as it is.
   const brUrl = page => {
@@ -2628,16 +2700,33 @@
   };
   const brKindOf = (r, progId) => { const b = r.browsers.find(x => Object.values(x.progIds).some(p => p.toLowerCase() === String(progId || '').toLowerCase())); return b ? b.kind : ''; };
 
+  const brSame = (a, b) => { const n = x => brPageText(brUrl(x)).toLowerCase().replace(/[\\/]+$/, ''); return !!n(a) && n(a) === n(b); };
+  // How one browser uses a page: { start, home, now (in words), read }.
+  function brUses(r, kind, page) {
+    if (kind === 'firefox') {
+      const url = brReg(r, BR.firefox + '\\Homepage', 'URL') || '', on = brSame(url, page);
+      return { start: on, home: on, read: true, now: url ? brPageText(url) : 'Its own pages, or what you set in Firefox' };
+    }
+    const o = r.own && r.own[kind];
+    if (!o || !o.read) return { start: false, home: false, read: false, now: 'Could not be read. Open the browser once, then check again.' };
+    const start = o.start || [], shown = o.homeShown == null ? brReg(r, BR[kind] + '\\Recommended', 'ShowHomeButton') === 1 : o.homeShown;
+    const home = shown && o.home ? o.home : '';
+    const windows = start.length ? start.map(brPageText).join(', ') : 'its own page';
+    return { start: start.some(x => brSame(x, page)), home: brSame(home, page), read: true,
+      now: start.length === 1 && brSame(start[0], home) ? brPageText(home) : `When it starts: ${windows}\nHome button: ${home ? brPageText(home) : shown ? 'the new tab page' : 'hidden'}` };
+  }
+
   // The table's values from the scan. browser: the one this app keeps as the default ('' when the app keeps none).
+  // page: the page Firefox was given, else the one an earlier version was told, else what Chrome or Edge starts with.
   function brModel(r) {
     const pol = r.policy;
     const web = pol.ours && pol.assoc.length ? (pol.assoc.find(a => a.id === 'http') || pol.assoc[0]) : null;
-    const quiet = {}, pages = {};
-    for (const b of r.browsers) {
-      quiet[b.kind] = BR_QUIET[b.kind].every(([p, n, v]) => brReg(r, p, n) === v);
-      pages[b.kind] = (b.kind === 'firefox' ? brReg(r, BR.firefox + '\\Homepage', 'URL') : brReg(r, BR[b.kind] + '\\Recommended', 'HomepageLocation')) || '';
-    }
-    return { browser: web ? brKindOf(r, web.progId) : '', quiet, page: brPageText(r.browsers.map(b => pages[b.kind]).find(Boolean) || '') };
+    const quiet = {}, has = k => r.browsers.some(b => b.kind === k);
+    for (const b of r.browsers) quiet[b.kind] = BR_QUIET[b.kind].every(([p, n, v]) => brReg(r, p, n) === v);
+    const fx = (has('firefox') && brReg(r, BR.firefox + '\\Homepage', 'URL')) || '';
+    const own = k => (has(k) && r.own && r.own[k] && r.own[k].start[0]) || '';
+    const old = k => (has(k) && brReg(r, BR[k] + '\\Recommended', 'HomepageLocation')) || '';
+    return { browser: web ? brKindOf(r, web.progId) : '', quiet, page: brPageText(fx || old('edge') || old('chrome') || own('chrome') || own('edge')), firefox: !!fx };
   }
 
   // Part of the scan. keep: rows you changed and have not applied, put back on top of what was read.
@@ -2648,11 +2737,15 @@
     if (!form.browser) form.browser = brKindOf(r, r.current.http && r.current.http.progId);
     const init = JSON.parse(JSON.stringify(form));
     Object.assign(form, keep || {});
-    state.br = { read: r, base, form, init, setupId: (state.br && state.br.setupId) || '' };
+    // A page you typed for Edge or Chrome is nothing to apply, so a scan does not ask about it and just keeps it.
+    const was = state.br;
+    if (was && !('page' in (keep || {})) && !brFirefoxPart(was) && was.form.page !== was.init.page) form.page = was.form.page;
+    state.br = { read: r, base, form, init, setupId: (was && was.setupId) || '', steps: (was && was.steps) || '' };
     renderBrowserTab();
   }
   // Rows you changed since the scan (not what Apply would change, which can include keeping today's default).
-  const brEdited = () => (state.br ? Object.keys(state.br.form).filter(k => !same(state.br.form[k], state.br.init[k])) : []);
+  const brFirefoxPart = s => s.form.firefox || s.init.firefox;
+  const brEdited = () => (state.br ? Object.keys(state.br.form).filter(k => (k !== 'page' || brFirefoxPart(state.br)) && !same(state.br.form[k], state.br.init[k])) : []);
 
   // form: the values to reach (the table's, unless a profile gives others).
   function brPlanOps(form) {
@@ -2675,22 +2768,65 @@
     }
     if (q.length) items.push({ id: 'brw-quiet', type: 'registry', name: 'Default browser reminders', requires: 'none', ops: q });
     const pg = [];
-    if (String(f.page || '').trim() !== base.page) {
-      const url = brUrl(f.page);
+    const fx = r.browsers.some(x => x.kind === 'firefox'), url = fx && f.firefox ? brUrl(f.page) : '', had = brReg(r, BR.firefox + '\\Homepage', 'URL') || '';
+    if (fx && (url ? !brSame(url, had) : !!had)) {
       marks.add('page');
-      for (const x of r.browsers) {
-        for (const [path, name, kind, v] of brPageValues(x.kind, url)) {
-          const now = brReg(r, path, name);
-          if (url) { if (now !== v) pg.push({ action: 'set', path, name, kind, data: v }); }
-          else if (now != null) pg.push({ action: 'deleteValue', path, name });
-        }
-        // Earlier versions also set the new tab page in Edge and Chrome; take it away.
-        const nt = x.kind === 'firefox' ? null : BR[x.kind] + '\\Recommended';
-        if (nt && brReg(r, nt, 'NewTabPageLocation') != null) pg.push({ action: 'deleteValue', path: nt, name: 'NewTabPageLocation' });
+      for (const [path, name, kind, v] of brFirefoxValues(url)) {
+        const now = brReg(r, path, name);
+        if (url) { if (now !== v) pg.push({ action: 'set', path, name, kind, data: v }); }
+        else if (now != null) pg.push({ action: 'deleteValue', path, name });
       }
     }
-    if (pg.length) items.push({ id: 'brw-pages', type: 'registry', name: 'Browser start page', requires: 'none', ops: pg });
+    if (items.length || pg.length) for (const [path, name] of BR_OLD) if (brReg(r, path, name) != null) pg.push({ action: 'deleteValue', path, name });
+    if (pg.length) items.push({ id: 'brw-pages', type: 'registry', name: marks.has('page') ? 'Start page in Firefox' : BR_OLD_NAME, requires: 'none', ops: pg });
     return { items, marks };
+  }
+
+  // Edge and Chrome: what to do in the browser, in its own words.
+  const BR_STEPS = {
+    edge: { settings: 'edge://settings/startHomeNTP', start: 'Under <b>On startup</b> choose <b>Open custom sites</b>, click <b>Add site</b>, paste the start page and click <b>Add</b>. Remove other pages listed there.',
+      home: 'Under <b>Home button</b> turn on <b>Show home button on the toolbar</b> (if it is off), choose <b>Set custom site</b> and paste the start page again. Then click an empty part of the page: Edge saves it only then.' },
+    chrome: { settings: 'chrome://settings/onStartup', start: 'Choose <b>Open a specific page or set of pages</b>, click <b>Add a new page</b> and paste the start page. Remove other pages listed there.',
+      home: 'Click <b>Appearance</b> on the left, turn on <b>Show home button</b> (if it is off), choose the empty address line below it, paste the start page again and press Enter.' }
+  };
+  function brStepsHtml(b, page) {
+    const t = BR_STEPS[b.kind], copy = (v, label) => `<button class="small" data-brcopy="${esc(v)}">Copy</button> <code>${esc(label || v)}</code>`;
+    return `<div class="card brsteps"><p>${esc(b.name)} lets only you change these two, so no app can. It takes a minute, once on each PC.</p><ol class="steps">
+      <li>Open ${esc(b.name)} and paste this into its address bar: ${copy(t.settings)}</li>
+      <li>Copy the start page: ${copy(brUrl(page))}</li><li>${t.start}</li><li>${t.home}</li>
+      <li>Wait about 10 seconds, so ${esc(b.name)} saves it, then: <button class="small strong" id="brCheck">Check again</button></li></ol></div>`;
+  }
+  async function brSteps(kind) {
+    const s = state.br;
+    if (s.steps === kind) s.steps = '';
+    else {
+      const c = await busy('Checking the start page...', () => api('POST', '/api/browser/check', { page: s.form.page }));
+      if (!c) return;
+      if (!c.ok) { toast(c.message, 'error'); return; }
+      s.steps = kind;
+    }
+    renderBrowserTab();
+  }
+  async function brCheck() {
+    const kind = state.br.steps, keep = {};
+    for (const k of brEdited()) keep[k] = state.br.form[k];
+    if (await busy('Reading the browsers...', async () => { await loadBrowserTab(keep); return true; }) !== true) return;
+    renderProfile();
+    const s = state.br, b = s.read.browsers.find(x => x.kind === kind);
+    if (!b) return;
+    const u = brUses(s.read, kind, s.form.page);
+    if (u.start && u.home) { s.steps = ''; renderBrowserTab(); toast(`${b.name} uses the start page now.`); }
+    else toast(`${b.name} does not use it for ${[!u.start && 'startup', !u.home && 'the home button'].filter(Boolean).join(' and ')} yet. If you just changed it, wait a few seconds and check again.`, 'error');
+  }
+  // LaunchPad: pick a place, and the server downloads it there. A LaunchPad that is there already is used as it is.
+  async function brGetPad() {
+    const at = await busy('Choose where LaunchPad goes in the Windows file picker...', () => api('POST', '/api/launchpad/browse'));
+    if (!at || !at.path) return;
+    const r = await busy('Getting LaunchPad...', () => api('POST', '/api/launchpad/get', { path: at.path }));
+    if (!r) return;
+    state.br.form.page = r.path;
+    renderBrowserTab();
+    toast(`${r.message} ${r.path}\nNow choose which browsers use it.`);
   }
 
   function renderBrowserTab() {
@@ -2704,8 +2840,7 @@
     if (!state.info.isAdmin) notes.push(['bad', 'The app is not running as administrator, so it cannot change these. Restart it with Start.cmd and approve the prompt.']);
     if (!r.browsers.length) notes.push(['warn', 'None of Microsoft Edge, Google Chrome or Firefox is installed on this PC.']);
     if (r.policy.path && !r.policy.ours) notes.push(['warn', `Another file sets the default apps for this PC: ${r.policy.path}. Apply replaces it with this app's; Undo puts it back.`]);
-    const forced = ['edge', 'chrome'].filter(k => brReg(r, BR[k], 'HomepageLocation') != null || brReg(r, BR[k], 'NewTabPageLocation') != null);
-    if (forced.length || brReg(r, BR.firefox + '\\Homepage', 'Locked') === 1) notes.push(['warn', 'A locked start page is set by policy on this PC, by your organization or another tool. It wins over the page set here.']);
+    if (brReg(r, BR.firefox + '\\Homepage', 'Locked') === 1) notes.push(['warn', 'A locked start page is set for Firefox by policy on this PC, by your organization or another tool.']);
     notes.push(['ok', 'Windows opens links from Widgets, Windows Search and Copilot in Edge, whatever the default browser is (except in the European Economic Area). No app can change that.']);
     const mark = k => (marks.has(k) ? '<span class="pill other" title="Apply changes this on this PC">Changes</span>' : '');
     const row = (k, name, note, cell) => `<tr class="item"><td class="name"><b>${esc(name)}</b>${note ? `<div class="notes">${esc(note)}</div>` : ''}</td><td>${cell}</td><td>${mark(k)}</td></tr>`;
@@ -2729,9 +2864,17 @@
       h += row('quiet.' + x.kind, `${x.name} asks to be the default`, x.kind === 'edge' ? 'Also Edge\'s offers to use its recommended settings.' : '',
         pwChoiceSelect('br.quiet.' + x.kind, f.quiet[x.kind] ? 'quiet' : 'asks', [['quiet', 'Off'], ['asks', 'Allowed']], false, `${x.name} asks to be the default`));
     }
-    const pageNote = 'The home page (the home button) and the page a new window opens with. You can still change them in each browser. ' +
-      'A new tab still opens the browser\'s own page: no browser lets a home PC set that. Empty: each browser\'s own pages.';
-    h += row('page', 'Start page', pageNote, `<div class="row" style="margin:0"><input id="brPage" class="mono grow" spellcheck="false" placeholder="https://... or C:\\...\\start.html" value="${esc(f.page || '')}"><button id="brBrowse">Browse...</button></div>`);
+    const page = String(f.page || '').trim();
+    h += row('start', 'Start page', 'A web address or a file of your own, for the home button and the page a browser starts with. LaunchPad is a start page for your links, notes, weather and more, kept in one file of yours. Choose below which browsers use the page.',
+      `<div class="row" style="margin:0"><input id="brPage" class="mono grow" spellcheck="false" aria-label="Start page" placeholder="https://... or C:\\...\\LaunchPad.html" value="${esc(f.page || '')}"><button id="brBrowse">Browse...</button><button id="brPad" title="Download the newest LaunchPad from GitHub to a place you choose, or use the one you have">Get LaunchPad...</button></div>`);
+    for (const x of r.browsers) {
+      const u = brUses(r, x.kind, page), name = `${x.name} uses the start page`;
+      if (x.kind === 'firefox') { h += row('page', name, `Now: ${u.now}`, pwChoiceSelect('br.firefox', f.firefox ? 'page' : 'own', [['page', 'Yes'], ['own', 'No, its own pages']], !page && !f.firefox, name)); continue; }
+      const done = u.start && u.home, open = s.steps === x.kind;
+      h += `<tr class="item"><td class="name"><b>${esc(name)}</b><div class="notes brnow">Now: ${esc(u.now)}</div></td><td>${done ? 'Yes' : `<button data-brsteps="${x.kind}" aria-expanded="${open}" ${page ? '' : 'disabled'}>${open ? 'Hide the steps' : 'Set it up...'}</button>`}${!done && (u.start || u.home) ? `<div class="notes">${u.start ? 'It starts with the page; the home button is left.' : 'The home button is done; the page it starts with is left.'}</div>` : ''}</td>
+        <td>${done ? '<span class="pill applied" title="Read from the browser\'s own settings">In use</span>' : u.read ? '<span class="pill other" title="Read from the browser\'s own settings">Not yet</span>' : '<span class="pill partial">Not checked</span>'}</td></tr>`;
+      if (open && !done && page) h += `<tr><td colspan="3">${brStepsHtml(x, page)}</td></tr>`;
+    }
     h += '</tbody></table>';
     const undoable = BR.ids.filter(id => state.undoIds.has(id));
     h += `<div class="card"><div class="row"><button id="brApply" class="primary" ${nOps && state.info.isAdmin ? '' : 'disabled'}>${nOps ? `Apply to this PC (${plural(marks.size || nOps, 'change')})` : 'Nothing to change'}</button>
@@ -2745,7 +2888,7 @@
     const { items, marks } = brPlanOps();
     if (!items.length) return;
     const s = state.br, f = s.form;
-    if (marks.has('page') && String(f.page || '').trim()) {
+    if (marks.has('page') && f.firefox && String(f.page || '').trim()) {
       const c = await busy('Checking the start page...', () => api('POST', '/api/browser/check', { page: f.page }));
       if (!c) return;
       if (!c.ok) { toast(c.message, 'error'); return; }
@@ -2754,7 +2897,8 @@
     const rows = [];
     if (marks.has('browser') && b) rows.push(`<li>Default browser: <b>${esc(b.name)}</b> for web links${b.progIds['.pdf'] ? ' and PDFs' : ''}</li>`);
     for (const x of s.read.browsers) if (marks.has('quiet.' + x.kind)) rows.push(`<li>${esc(x.name)} asks to be the default: <b>${f.quiet[x.kind] ? 'Off' : 'Allowed'}</b></li>`);
-    if (marks.has('page')) rows.push(`<li>Start page: <b>${esc(String(f.page || '').trim() || 'each browser\'s own')}</b></li>`);
+    if (marks.has('page')) rows.push(`<li>Start page in Firefox: <b>${esc((f.firefox && String(f.page || '').trim()) || 'its own')}</b></li>`);
+    if (items.some(i => i.ops.some(o => BR_OLD.some(([p, n]) => o.path === p && o.name === n)))) rows.push(`<li>${esc(BR_OLD_NAME)}</li>`);
     const body = `<p>Change these on <b>${esc(state.info.machine)}</b>?</p><ul>${rows.join('')}</ul>` +
       (marks.has('browser') ? '<p class="muted">Windows sets the default browser at your next sign-in, and again at every sign-in, for every user of this PC.</p>' : '') +
       (marks.has('page') || items.some(i => i.id === 'brw-quiet') ? '<p class="muted">Restart the browsers to see it. They show "Managed by your organization" from now on, because these are policies.</p>' : '') +
@@ -3010,12 +3154,12 @@
       text: 'Click its name to see what it does and what each state means. The status shows how this PC is set now, and the switch on the right sets it straight away.' },
     { tab: 'library', at: ['#btnApply', '#btnTurnOff', '#btnUndo'], title: 'Apply, Reverse and Undo',
       text: 'Tick settings, then: Apply selected sets them as their rows say, Reverse selected sets their other state, and Undo selected puts back what this PC had before. What a PC has is always saved first.' },
-    { tab: 'library', at: ['#selNeeds'], title: 'Not yet applied',
-      text: 'Ticks every setting this PC does not have yet, so one Apply brings the PC up to date.' },
+    { tab: 'library', at: ['#libOnlyBox', '#selNeeds'], title: 'What would change',
+      text: 'Only what would change hides every setting this PC already has as Apply would set it. Not yet applied ticks the ones it does not have, so one Apply brings the PC up to date.' },
     { tab: 'folders', at: ['#folderView'], title: 'Folders',
       text: 'Move Desktop, Documents, Downloads and the others to one place, such as OneDrive. On points Windows at the new place and Off puts it back; you choose whether the files move with it.' },
     { tab: 'browser', at: ['#browserView table'], title: 'Browser',
-      text: 'One default browser for web links and PDFs, no more "make me your default" reminders, and your own start page for the home button and new windows.' },
+      text: 'One default browser for web links and PDFs, no more "make me your default" reminders, and your own start page, such as LaunchPad. Firefox takes the page from here; for Edge and Chrome the tab shows the steps and checks them.' },
     { tab: 'path', at: ['#tab-path .card'], title: 'PATH',
       text: 'Make a program such as terraform.exe work from any command prompt by adding its folder to PATH. Nothing else in PATH is touched.' },
     { tab: 'power', at: ['#powerView table'], title: 'Power',
@@ -3024,8 +3168,8 @@
       text: 'Keep the Power table (or the Browser one) under a name such as Laptop, then pick it from the same list on your other PCs.' },
     { tab: 'profiles', sub: 'profiles', at: ['#btnSnapProfile'], title: 'Save this PC as a profile',
       text: 'When a PC is set up the way you like, keep all of it as a profile: the Library\'s settings, Folders, PATH, Power and Browser.' },
-    { tab: 'profiles', sub: 'profiles', at: ['#profList'], title: 'Open or apply a profile',
-      text: 'Open shows a profile next to this PC and lets you change it. Apply to this PC lists every change the profile would make, tab by tab. Untick what you want to leave as it is, and one Apply sets the rest.' },
+    { tab: 'profiles', sub: 'profiles', at: ['#profList'], title: 'Audit, open or apply a profile',
+      text: 'Audit compares this PC with a profile and changes nothing. Open shows a profile next to this PC and lets you change it. Apply to this PC lists every change the profile would make, tab by tab. Untick what you want to leave as it is, and one Apply sets the rest.' },
     { tab: 'profiles', sub: 'transfer', at: ['#sub-transfer .card*'], title: 'Export, Import and backups',
       text: 'Export saves your whole library to a file, to set up a new copy of the app; Import shows what is in a file before it changes anything. A copy of your library is also kept each day you change it.' },
     { tab: 'add', at: ['#tab-add .subtabs'], title: 'Add settings',
@@ -3041,6 +3185,8 @@
     tour.back = a ? a.dataset.tab : 'library';
     tour.prof = state.prof;   // the steps show the list of profiles
     state.prof = null;
+    tour.only = !!state.onlyChanges;
+    if (tour.only) setOnlyChanges(false);   // the steps point at the full list
     $('#tour').hidden = false;
     if (!state.config.settings.tourSeen) { state.config.settings.tourSeen = '1'; saveConfig(); }
     showTourStep(0);
@@ -3050,6 +3196,7 @@
     tour.i = -1;
     $('#tour').hidden = true;
     state.prof = tour.prof;
+    if (tour.only) setOnlyChanges(true);
     showTab(tour.back || 'library');
   }
   function tourAreas(step) {
@@ -3171,6 +3318,7 @@
 
     // library toolbar
     $('#libCategory').addEventListener('change', e => { state.category = e.target.value; renderLibrary(); });
+    $('#libOnly').addEventListener('change', e => setOnlyChanges(e.target.checked));
     $('#libSearch').addEventListener('input', e => { state.search = e.target.value; renderLibrary(); });
     $('#btnScan').addEventListener('click', () => scanPc(true));
     $('#btnApply').addEventListener('click', () => applySelected('wanted'));
@@ -3357,14 +3505,17 @@
     $('#btnSnapProfile').addEventListener('click', saveSnapshot);
     $('#profList').addEventListener('click', e => {
       const b = e.target.closest('button');
-      const p = b && profileById(b.dataset.pfopen || b.dataset.pfapply || b.dataset.pfrename || b.dataset.pfdel);
+      const p = b && profileById(b.dataset.pfopen || b.dataset.pfaudit || b.dataset.pfapply || b.dataset.pfrename || b.dataset.pfdel);
       if (!p) return;
       if (b.dataset.pfopen) openProfile(p);
+      else if (b.dataset.pfaudit) openProfile(p, true);
       else if (b.dataset.pfapply) applyProfile(p);
       else if (b.dataset.pfrename) renameProfile(p);
       else deleteProfile(p);
     });
     $('#pfBack').addEventListener('click', closeProfile);
+    $('#pfOnly').addEventListener('change', e => { state.prof.show = e.target.checked ? 'diff' : 'in'; renderProfile(); });
+    $('#pfEdit').addEventListener('click', () => { const p = profileById(state.prof.id); if (p) openProfile(p); });
     $('#pfApply').addEventListener('click', () => applyProfile(state.prof.draft));
     $('#pfSave').addEventListener('click', pfSave);
     $('#pfSaveAs').addEventListener('click', pfSaveAs);
@@ -3446,6 +3597,7 @@
       if (k === 'br.browser') s.form.browser = x.value;
       else if (k.startsWith('br.quiet.')) s.form.quiet = Object.assign({}, s.form.quiet, { [k.slice(9)]: x.value === 'quiet' });
       else if (k === 'br.page') s.form.page = x.value.trim();
+      else if (k === 'br.firefox') s.form.firefox = x.value === 'page';
       else if (x.id === 'brSetup') { if (x.value) brUseSetup(x.value); else { s.setupId = ''; renderBrowserTab(); } return; }
       else return;
       renderBrowserTab();
@@ -3456,9 +3608,13 @@
       if (b.id === 'brApply') brApply();
       else if (b.id === 'brUndo') brUndo();
       else if (b.id === 'brBrowse') brBrowse();
+      else if (b.id === 'brPad') brGetPad();
+      else if (b.id === 'brCheck') brCheck();
+      else if (b.dataset.brsteps) brSteps(b.dataset.brsteps);
+      else if (b.dataset.brcopy) navigator.clipboard.writeText(b.dataset.brcopy).then(() => toast('Copied.'), () => toast('Copying did not work. Select the text and press Ctrl+C.', 'error'));
       else if (b.id === 'brSave') brSaveSetup();
       else if (b.id === 'brDelSetup') brDeleteSetup();
-      else if (b.id === 'brReset') { const s = state.br; s.form = JSON.parse(JSON.stringify(s.init)); s.setupId = ''; renderBrowserTab(); }
+      else if (b.id === 'brReset') { const s = state.br; s.form = JSON.parse(JSON.stringify(s.init)); s.setupId = ''; s.steps = ''; renderBrowserTab(); }
       else if (b.dataset.brlog) { showTab('logs'); openLog(b.dataset.brlog); }
     });
 
