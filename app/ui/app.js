@@ -182,6 +182,7 @@
     if (!Array.isArray(out.settings.snapshotExcludes)) out.settings.snapshotExcludes = DEFAULT_EXCLUDES.slice();
     if (typeof out.settings.folderRoot !== 'string') out.settings.folderRoot = '';
     if (typeof out.settings.starterSeen !== 'string') out.settings.starterSeen = '';
+    if (!Array.isArray(out.settings.starterKnown)) out.settings.starterKnown = [];
     if (typeof out.settings.tourSeen !== 'string') out.settings.tourSeen = '';
     if (!Array.isArray(out.settings.categoryOrder)) out.settings.categoryOrder = [];
     // The Power tab took over the hibernate items, Fast Startup and the unattended sleep timeout.
@@ -3172,15 +3173,29 @@
       showTransfer(s.file, s.seen);
     } catch (e) { toast(e.message, 'error'); }
   }
-  // After an update: say once that there are new settings or new wording.
-  async function offerStarter() {
-    let s;
-    try { s = await readStarter(); } catch (e) { return; }
+  // After an update: put the new settings of the app in the library. Runs before the first scan, so they are scanned too.
+  async function addNewSettings() {
+    try {
+      const s = await readStarter(), r = Transfer.addStarter(state.config, s.file.config);
+      if (r.changed) { state.config = normalizeConfig(r.config); await saveConfig(); }
+      return { s, added: r.added.map(i => itemById(i.id)).filter(Boolean) };
+    } catch (e) { return null; }
+  }
+  // Say which settings were added, and offer (once) other versions of settings that are already here: those may be your own.
+  function tellStarter(got) {
+    if (!got) return;
+    const { s, added } = got;
+    if (added.length) {
+      // A new choice on a row that was here already: say which choice.
+      const isNew = i => added.includes(i), nameOf = i => { const row = rowOf(i.id); return !row ? i.name : row.items.every(isNew) ? row.name : `${row.name} (new choice: ${stateWord(i, 'on')})`; };
+      const names = Array.from(new Set(added.map(nameOf))), more = names.length - 8;
+      $('#warnings').insertAdjacentHTML('beforeend', `<div class="banner ok" id="addedBanner"><div><b>Added to your library:</b> ${names.slice(0, 8).map(esc).join(', ')}${more > 0 ? ` and ${more} more` : ''}. Nothing on this PC has changed.</div><span class="spacer"></span><button class="link" id="stOk">OK</button></div>`);
+      $('#stOk').addEventListener('click', () => $('#addedBanner').remove());
+    }
     if (state.config.settings.starterSeen === s.seen) return;
-    const rows = Transfer.compare(state.config, s.file.config).rows, n = k => rows.filter(r => r.state === k).length;
-    if (!n('new') && !n('differs')) return;
-    const what = [n('new') && plural(n('new'), 'new setting'), n('differs') && `a different version of ${plural(n('differs'), 'setting')} you have`].filter(Boolean).join(' and ');
-    $('#warnings').insertAdjacentHTML('beforeend', `<div class="banner ok" id="starterBanner">This version of the app comes with ${what}.<span class="spacer"></span><button class="link" id="stSkip">Not now</button><button class="link" id="stSee">See them</button></div>`);
+    const n = Transfer.compare(state.config, s.file.config).rows.filter(r => r.state === 'differs').length;
+    if (!n) return;
+    $('#warnings').insertAdjacentHTML('beforeend', `<div class="banner ok" id="starterBanner">This version of the app comes with a different version of ${plural(n, 'setting')} you have.<span class="spacer"></span><button class="link" id="stSkip">Not now</button><button class="link" id="stSee">See them</button></div>`);
     $('#stSkip').addEventListener('click', () => { $('#starterBanner').remove(); state.config.settings.starterSeen = s.seen; saveConfig(); });
     $('#stSee').addEventListener('click', openStarter);
   }
@@ -3188,13 +3203,14 @@
   // starter: '' for a file, else the version of the app's own settings.
   function showTransfer(f, starter) {
     const cmp = Transfer.compare(state.config, f.config);
-    const pick = r => r.state === 'new' || (!!starter && r.state === 'differs' && Transfer.extendsMine(r));
+    // The app's own settings that are not here were deleted here: new ones are added at the start.
+    const pick = r => (r.state === 'new' && !starter) || (!!starter && r.state === 'differs' && Transfer.extendsMine(r));
     state.transfer = {
       file: f, cmp, starter, mode: 'add', root: !starter && !!cmp.root.file && !cmp.root.mine,
       // New things are picked. Where both have their own version, yours stays unless you say so; only the app's own
       // newer wording, or the same settings with something added, is picked too.
       items: new Set(cmp.rows.filter(pick).map(r => r.item.id)),
-      profiles: new Set(cmp.profiles.filter(r => r.state === 'new' || (r.state === 'differs' && r.profile.id.startsWith('prf-pc-'))).map(r => r.profile.id)),
+      profiles: new Set(cmp.profiles.filter(r => (r.state === 'new' && !starter) || (r.state === 'differs' && r.profile.id.startsWith('prf-pc-'))).map(r => r.profile.id)),
       setups: new Set(cmp.setups.filter(r => r.state === 'new').map(r => r.setup.id))
     };
     $('#trInfo').textContent = f.exportedAt && !isNaN(new Date(f.exportedAt)) ? 'Exported ' + new Date(f.exportedAt).toLocaleString() : '';
@@ -3221,14 +3237,14 @@
     const radio = (v, label) => `<label><input type="radio" name="trMode" value="${v}" ${t.mode === v ? 'checked' : ''}>${label}</label>`;
     let h = '<div class="card">' + (t.starter ? '<h3>Settings that come with the app</h3>' : `<h3>What to do with this file</h3>
       <div class="modes" role="radiogroup" aria-label="What to do with this file">${radio('add', 'Add to my library')}${radio('replace', 'Replace my library')}</div>`) +
-      `<p>${plural(t.file.config.items.length, 'item')}${t.starter ? '' : ' in the file'}: <b>${fresh.length}</b> new, <b>${diff.length}</b> different from yours, <b>${same.length}</b> the same.</p>`;
+      `<p>${plural(t.file.config.items.length, 'item')}${t.starter ? '' : ' in the file'}: <b>${fresh.length}</b> ${t.starter ? 'not in your library' : 'new'}, <b>${diff.length}</b> different from yours, <b>${same.length}</b> the same.</p>`;
     if (t.file.skipped.length) {
       h += `<div class="banner warn"><div><b>${plural(t.file.skipped.length, 'item')} cannot be imported:</b><ul>${t.file.skipped.slice(0, 20).map(s => `<li>${esc(s.name)}: ${esc(s.why)}</li>`).join('')}</ul></div></div>`;
     }
     if (add) {
       const table = (title, hint, rows, key) => (rows.length ? `<h3 class="fphead">${title} <span class="muted small">${hint}</span></h3>
         <div class="trlist" data-key="${key}"><table class="cands"><thead><tr><th class="cb"><input type="checkbox" data-trall="${key}" ${rows.every(r => t.items.has(r.item.id)) ? 'checked' : ''} aria-label="Select all"></th><th>Name</th><th>Category</th><th>Kind</th></tr></thead><tbody>${rows.map(r => transferRowHtml(r, t.items.has(r.item.id))).join('')}</tbody></table></div>` : '');
-      h += table('New', '- will be added', fresh, 'new') + table('Different from yours', t.starter ? '- ticked ones get the version of the app; untick any you changed yourself and want to keep' : '- tick the ones to replace with the version in the file', diff, 'differs');
+      h += table(t.starter ? 'Not in your library' : 'New', t.starter ? '- you deleted these; tick the ones you want back' : '- will be added', fresh, 'new') + table('Different from yours', t.starter ? '- ticked ones get the version of the app; untick any you changed yourself and want to keep' : '- tick the ones to replace with the version in the file', diff, 'differs');
       const pr = t.cmp.profiles.filter(r => r.state !== 'same');
       if (pr.length) {
         h += '<h3 class="fphead">Profiles</h3>' + pr.map(r => `<label class="inline trline"><input type="checkbox" data-trprof="${esc(r.profile.id)}" ${t.profiles.has(r.profile.id) ? 'checked' : ''}>${esc(r.profile.name)} (${plural(r.profile.items.length, 'item')})${r.state === 'differs' ? ' <span class="tag">replaces yours</span>' : ''}</label>`).join('');
@@ -3813,6 +3829,7 @@
       document.body.innerHTML = `<div class="stopped">${esc(e.message)}</div>`;
       return;
     }
+    const got = await addNewSettings();
     renderHeader();
     renderWatchScope();
     renderLibrary();
@@ -3826,7 +3843,7 @@
     $('#btnUpdate').addEventListener('click', () => checkForUpdate(true));
     showUpdateState();
     checkForUpdate(false);
-    offerStarter();
+    tellStarter(got);
   }
 
   init();

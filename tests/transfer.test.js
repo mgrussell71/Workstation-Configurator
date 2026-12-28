@@ -333,6 +333,27 @@ t('merge brings a snapshot in whole', () => {
   assert.deepStrictEqual([out.profiles[0].power, out.profiles[0].browser, out.profiles[0].page], [{ lid: 2 }, { browser: 'firefox' }, 'C:\\x.html']);
 });
 
+t('new settings of the app are added once, and deleted ones stay away', () => {
+  const ids = c => c.items.map(i => i.id), star = (...x) => lib(x.map(n => reg(n, 'Set ' + n, n.charCodeAt(0))));
+  const mine = lib([reg('a', 'Set a', 97, { notes: 'my own text' }), reg('own', 'Own', 5)]);
+  let r = T.addStarter(mine, star('a', 'b'));
+  assert.deepStrictEqual([ids(r.config), r.added.map(i => i.id), r.changed], [['a', 'own', 'b'], ['b'], true]);
+  assert.strictEqual(r.config.items[0].notes, 'my own text');
+  assert.deepStrictEqual(ids(mine), ['a', 'own']);
+  r.config.items = r.config.items.filter(i => i.id !== 'b');
+  let n = T.addStarter(r.config, star('a', 'b'));
+  assert.deepStrictEqual([ids(n.config), n.added.length, n.changed], [['a', 'own'], 0, false]);
+  n = T.addStarter(r.config, star('a', 'b', 'c'));
+  assert.deepStrictEqual([ids(n.config), n.config.settings.starterKnown], [['a', 'own', 'c'], ['a', 'b', 'c']]);
+});
+t('replacing the library takes over what the file was given', () => {
+  const mine = lib([reg('a', 'One', 1)]), file = roundTrip(lib([reg('a', 'One', 1)])).config;
+  mine.settings.starterKnown = ['a', 'b'];
+  assert.deepStrictEqual(T.replace(mine, T.compare(mine, file), file).settings.starterKnown, undefined);
+  file.settings.starterKnown = ['a'];
+  assert.deepStrictEqual(T.replace(mine, T.compare(mine, file), file).settings.starterKnown, ['a']);
+});
+
 t('an id used twice is taken once', () => {
   const r = T.read(JSON.stringify(lib([reg('a', 'One', 1), reg('a', 'Two', 2)])), newId);
   assert.deepStrictEqual([r.config.items.length, r.skipped.length], [1, 1]);

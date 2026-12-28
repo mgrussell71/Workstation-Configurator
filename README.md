@@ -225,8 +225,10 @@ Saved Games, Links, Contacts, Searches) to one place, such as a folder in OneDri
     own, because it needs the settings it uses.
   - **Import** shows what is in the file before anything changes. **Add to my library** brings in what is new; where the file and your library
     differ, yours stays unless you tick it. **Replace my library** makes it a copy of the file.
-  - **Compare with the app's own settings** does the same with the settings that come with the app. After an update that adds settings or
-    improves their wording, the Library offers this once; items you changed yourself are left unticked.
+  - **New settings in an update** are added to your library when the app opens, and a bar names them. Nothing on the PC changes.
+    A setting you deleted is not added again.
+  - **Compare with the app's own settings** shows the settings you deleted, to bring them back, and the ones where the app's version
+    differs from yours, such as better wording. The app offers this once after an update; items you changed yourself are left unticked.
   - Importing changes only the library. To set up the PC, apply a profile on **Saved profiles**.
   - Your library is copied to `machines\<PC>-<id>\library\` first (the 10 newest are kept). Import such a copy to go back.
   - **Automatic backups**: on each day you change your library, a copy of it as it was before the first change is kept in

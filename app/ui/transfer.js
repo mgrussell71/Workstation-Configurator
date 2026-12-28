@@ -295,6 +295,17 @@
     out.settings.categoryOrder = order.concat((file.settings.categoryOrder || []).filter(x => used.has(x) && !order.includes(x)));
     return out;
   }
+  // Adds the app's own settings this library has never had (after an update). known: every one it has been given, so
+  // that one you delete stays away. Changes no item that is already here. Returns { config, added, changed }.
+  function addStarter(mine, starter) {
+    const known = new Set(Array.isArray(mine.settings.starterKnown) ? mine.settings.starterKnown : []);
+    const cmp = compare(mine, starter), rows = cmp.rows.filter(r => r.state === 'new' && !known.has(r.item.id));
+    const fresh = starter.items.filter(i => !known.has(i.id));
+    const config = rows.length ? merge(mine, Object.assign({}, cmp, { profiles: [], setups: [] }), starter, { items: new Set(rows.map(r => r.item.id)), profiles: new Set(), setups: new Set(), root: false }) : clone(mine);
+    config.settings.starterKnown = Array.from(known).concat(fresh.map(i => i.id));
+    return { config, added: rows.map(r => r.item), changed: !!fresh.length };
+  }
+
   function addProfiles(out, rows) {
     const have = new Set(out.items.map(i => i.id));
     for (const r of rows) {
@@ -312,10 +323,12 @@
     out.items = cmp.rows.map(r => Object.assign(clone(r.item), r.mine ? { id: r.mine.id } : {}));
     out.profiles = cmp.profiles.map(r => clone(r.profile));
     out.settings = Object.assign(clone(mine.settings), clone(file.settings));
+    // What the file's library was given, not this one: settings that came later are added at the next start.
+    if (!Array.isArray(file.settings.starterKnown)) delete out.settings.starterKnown;
     return out;
   }
 
-  const api = { FORMAT, FORMAT_VERSION, MOVED_TO_POWER_TAB, sig, cleanLabels, cleanSetups, dropMoved, extendsMine, build, read, compare, merge, replace };
+  const api = { FORMAT, FORMAT_VERSION, MOVED_TO_POWER_TAB, sig, cleanLabels, cleanSetups, dropMoved, extendsMine, build, read, compare, merge, replace, addStarter };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Transfer = api;
 })(typeof window !== 'undefined' ? window : globalThis);
