@@ -16,6 +16,13 @@
   // Folders that File Explorer also lists as shortcuts under This PC (hidden by the "Remove X from This PC" items).
   const THIS_PC_SHORTCUTS = ['Desktop', 'Documents', 'Downloads', 'Pictures', 'Music', 'Videos'];
   const REQUIRES = { none: 'Nothing', explorer: 'Explorer restart', signout: 'Sign out', reboot: 'Reboot' };
+  // Headings of the Library's columns, in the title bar of every category.
+  const LIB_HEADS = [
+    ['Apply sets', 'What Apply selected does with this item, and the part of the registry or Windows it changes'],
+    ['Needs', 'What it takes before you see the change: nothing, an Explorer restart, signing out or a reboot'],
+    ['This PC now', 'What the last scan found on this PC'],
+    ['Change now', 'Click a state to set only this item right away. Edit and Delete change your library, not this PC.', ' actions']
+  ].map(([t, tip, cls]) => `<th class="colhead${cls || ''}" title="${tip}">${t}</th>`).join('');
   const REQ_RANK = { none: 0, explorer: 1, signout: 2, reboot: 3 };
   const STATUS = { applied: 'Applied', partial: 'Partly applied', notApplied: 'Not applied', error: 'Error', empty: 'No operations', unsupported: 'Unsupported' };
 
@@ -666,7 +673,7 @@
       for (const c of Array.from(groups.keys()).sort(compareCategories)) {
         const g = groups.get(c).sort((a, b) => a.name.localeCompare(b.name));
         const all = g.every(i => state.selected.has(i.id));
-        html += `<table class="items"><colgroup><col class="c-cb"><col class="c-name"><col class="c-ops"><col class="c-req"><col class="c-st"><col class="c-act"></colgroup><thead><tr><th class="cb"><input type="checkbox" data-cat="${esc(c)}" ${all ? 'checked' : ''} title="Select all in ${esc(c)}"></th><th colspan="5">${esc(c)}<span class="count">${g.length}</span></th></tr></thead><tbody>`;
+        html += `<table class="items"><colgroup><col class="c-cb"><col class="c-name"><col class="c-ops"><col class="c-req"><col class="c-st"><col class="c-act"></colgroup><thead><tr><th class="cb"><input type="checkbox" data-cat="${esc(c)}" ${all ? 'checked' : ''} title="Select all in ${esc(c)}"></th><th>${esc(c)}<span class="count">${g.length}</span></th>${LIB_HEADS}</tr></thead><tbody>`;
         for (const it of g) html += itemRowHtml(it);
         html += '</tbody></table>';
       }
@@ -695,7 +702,7 @@
     return `<tr class="item" data-id="${esc(it.id)}">
       <td class="cb"><input type="checkbox" data-sel="${esc(it.id)}" ${state.selected.has(it.id) ? 'checked' : ''}></td>
       <td class="name"><button class="link" data-toggle="${esc(it.id)}">${open ? '&#9662;' : '&#9656;'} ${esc(it.name)}</button>${it.notes ? `<div class="notes">${esc(firstLine(it.notes))}</div>` : ''}</td>
-      <td class="meta">${off ? `<span title="What Apply selected does with this item">Apply sets <b>${esc(stateWord(it, wantedState(it)))}</b></span>` : `${n} change${n === 1 ? '' : 's'}`} &middot; ${esc(hivesOf(allOps(it)))} ${riskTags(allOps(it))}</td>
+      <td class="meta">${off ? `<b>${esc(stateWord(it, wantedState(it)))}</b>` : `${n} change${n === 1 ? '' : 's'}`} &middot; ${esc(hivesOf(allOps(it)))} ${riskTags(allOps(it))}</td>
       <td class="meta">${it.requires && it.requires !== 'none' ? `<span class="tag">${esc(REQUIRES[it.requires] || it.requires)}</span>` : ''}</td>
       <td>${statusPill(it, st)} ${state.undoIds.has(it.id) ? '<span class="tag undo" title="The original values were saved on this PC, so Undo can restore them">undo saved</span>' : ''}</td>
       <td class="actions">${off ? toggleHtml(it, st) : ''}<button class="small" data-edit="${esc(it.id)}">Edit</button><button class="small ghost danger" data-del="${esc(it.id)}">Delete</button></td>
@@ -1258,7 +1265,7 @@
     h += `<div class="card"><div class="row" style="margin-top:0"><b>${c.length} item${c.length === 1 ? '' : 's'} found</b><span class="spacer"></span>
       <button class="link" id="impAll">select all</button><button class="link" id="impNone">select none</button>
       <button id="impAdd" class="strong" ${n ? '' : 'disabled'}>Add ${n} selected to library</button></div>
-      <table class="cands"><thead><tr><th></th><th>Name</th><th>Category</th><th>Needs</th><th>Operations</th><th>Source</th></tr></thead><tbody>`;
+      <table class="cands"><thead><tr><th>Use</th><th>Name</th><th>Category</th><th>Needs</th><th>Operations</th><th>Source</th></tr></thead><tbody>`;
     c.forEach((x, i) => {
       h += `<tr class="${x.dup ? 'dup' : ''}">
         <td><input type="checkbox" data-ci="${i}" data-cf="include" ${x.include ? 'checked' : ''}></td>
@@ -1356,7 +1363,7 @@
     const label = { added: 'Added', changed: 'Changed', removed: 'Removed', keyAdded: 'Key added', keyRemoved: 'Key removed' };
     const n = d.filter(c => c.include && changeToOp(c)).length;
     let h = `<div class="card"><div class="row" style="margin-top:0"><b>${d.length} change${d.length === 1 ? '' : 's'}</b><span class="muted">Untick anything that is just noise (timestamps, counters, window positions).</span><span class="spacer"></span><button class="link" id="dAll">select all</button><button class="link" id="dNone">select none</button></div>
-      <table class="cands"><thead><tr><th></th><th>Change</th><th>Key</th><th>Value</th><th>Before</th><th>After</th></tr></thead><tbody>`;
+      <table class="cands"><thead><tr><th>Use</th><th>Change</th><th>Key</th><th>Value</th><th>Before</th><th>After</th></tr></thead><tbody>`;
     d.forEach((c, i) => {
       const usable = !!changeToOp(c);
       h += `<tr><td><input type="checkbox" data-di="${i}" ${c.include && usable ? 'checked' : ''} ${usable ? '' : 'disabled title="This value type cannot be captured"'}></td>
@@ -1469,7 +1476,7 @@
     renderProfile();
     const ps = state.config.profiles;
     if (!ps.length) { $('#profList').innerHTML = '<div class="empty">No profiles yet. When this PC is set up the way you like, click <b>Save this PC as a profile</b>.</div>'; return; }
-    let h = `<table class="items power"><colgroup><col><col class="c-pfact"></colgroup><thead><tr><th>Profile</th><th></th></tr></thead><tbody>`;
+    let h = `<table class="items power"><colgroup><col><col class="c-pfact"></colgroup><thead><tr><th>Profile</th><th class="actions">Use or change it</th></tr></thead><tbody>`;
     for (const p of ps) {
       h += `<tr class="item"><td class="name"><b>${esc(p.name)}</b>${p.description ? `<div class="notes">${esc(p.description)}</div>` : ''}<div class="notes">${esc(profileParts(p))}</div></td>
         <td class="actions"><button class="small" data-pfaudit="${esc(p.id)}" title="Compare this PC with it, setting by setting. Nothing changes.">Audit</button><button class="small" data-pfopen="${esc(p.id)}" title="See it next to this PC, change it, save it or apply it">Open</button><button class="primary small" data-pfapply="${esc(p.id)}">Apply to this PC...</button><button class="small" data-pfrename="${esc(p.id)}">Rename</button><button class="small ghost danger" data-pfdel="${esc(p.id)}">Delete</button></td></tr>`;
@@ -1803,7 +1810,7 @@
       if (!rows.length && !sec.more) continue;
       shown += rows.length;
       h += `<table class="items power pf"><colgroup><col class="c-pwname"><col class="c-pfnow"><col><col class="c-pwmark"></colgroup>
-        <thead><tr><th>${esc(sec.title)}</th><th>This PC now</th><th>In the profile</th><th></th></tr></thead><tbody>`;
+        <thead><tr><th>${esc(sec.title)}</th><th>This PC now</th><th>In the profile</th><th>Compared</th></tr></thead><tbody>`;
       for (const x of rows) {
         h += `<tr class="item" data-row="${esc(x.key)}"><td class="name"><b>${esc(x.name)}</b>${x.note ? `<div class="notes">${esc(x.note)}</div>` : ''}</td><td class="pfnow">${esc(x.now)}${x.why ? `<div class="notes">${esc(x.why)}</div>` : ''}</td><td>${x.control}</td>
           <td>${x.info ? '' : x.away ? '<span class="pill none" title="This PC does not have it, so nothing changes here">Not used here</span>' : x.unread && x.inProfile ? '<span class="pill partial" title="The scan could not read this setting on this PC">Not checked</span>' : s.audit && x.diff ? '<span class="pill other" title="This PC has it differently">Differs</span>' : x.diff && x.hand ? '<span class="pill other" title="Only you can change it, in the browser. The Browser tab shows how.">By hand</span>' : x.diff ? '<span class="pill other" title="Applying the profile changes this on this PC">Changes</span>' : x.inProfile ? '<span class="pill applied" title="This PC already has it">Same</span>' : ''}</td></tr>`;
@@ -2044,7 +2051,7 @@
     </div>`;
     if (f.policy) h += `<div class="banner warn" style="margin:0 0 12px">${esc(f.policy)}</div>`;
     h += `<table class="items folders"><colgroup><col class="c-fname"><col class="c-now"><col><col class="c-st"><col class="c-fact"></colgroup>
-      <thead><tr><th>Folder</th><th>Now on this PC</th><th>Redirect to</th><th>Status</th><th></th></tr></thead><tbody>`;
+      <thead><tr><th>Folder</th><th>Now on this PC</th><th>Redirect to</th><th>Status</th><th class="actions">Change</th></tr></thead><tbody>`;
     for (const [key, label] of FOLDERS) {
       const it = folderItemFor(key);
       const now = cur[key] ? cur[key].current : '';
@@ -2119,7 +2126,7 @@
     const items = state.config.items.filter(i => i.type === 'path').sort((a, b) => a.name.localeCompare(b.name));
     let h = '';
     if (items.length) {
-      h += '<table class="items paths"><colgroup><col class="c-pname"><col><col class="c-pscope"><col class="c-st"><col class="c-pact"></colgroup><thead><tr><th>In your library</th><th>Folder</th><th>PATH</th><th>Status</th><th></th></tr></thead><tbody>';
+      h += '<table class="items paths"><colgroup><col class="c-pname"><col><col class="c-pscope"><col class="c-st"><col class="c-pact"></colgroup><thead><tr><th>In your library</th><th>Folder</th><th>PATH</th><th>Status</th><th class="actions">Change</th></tr></thead><tbody>';
       for (const it of items) {
         const st = state.status[it.id];
         const op = pathOp(it);
@@ -2137,7 +2144,7 @@
     for (const s of ['machine', 'user']) {
       const x = p[s];
       const flagged = x.entries.filter(e => !e.exists || e.duplicateOf).length;
-      h += '<table class="items paths"><colgroup><col><col class="c-pflag"></colgroup><thead><tr><th>' + esc(x.label) + '<span class="count">' + x.entries.length + (flagged ? ', ' + flagged + ' flagged' : '') + '</span></th><th></th></tr></thead><tbody>';
+      h += '<table class="items paths"><colgroup><col><col class="c-pflag"></colgroup><thead><tr><th>' + esc(x.label) + '<span class="count">' + x.entries.length + (flagged ? ', ' + flagged + ' flagged' : '') + '</span></th><th>Notes</th></tr></thead><tbody>';
       if (x.error) h += '<tr><td colspan="2" class="bad-text">' + esc(x.error) + '</td></tr>';
       else if (!x.entries.length) h += '<tr><td colspan="2" class="muted">Empty</td></tr>';
       for (const e of x.entries) {
@@ -2482,7 +2489,7 @@
       ${p.setupId ? '<button id="pwDelSetup" class="small ghost danger">Delete setup</button>' : ''}
       <span class="spacer"></span><span class="muted small">Setups are kept in your library, so every PC that uses it sees them.</span></div></div>`;
     h2 += `<table class="items power"><colgroup><col class="c-pwname">${bat ? '<col><col>' : '<col>'}<col class="c-pwmark"></colgroup>
-      <thead><tr><th>Setting</th><th>${bat ? 'Plugged in' : 'This PC'}</th>${bat ? '<th>On battery</th>' : ''}<th></th></tr></thead><tbody>`;
+      <thead><tr><th>Setting</th><th>${bat ? 'Plugged in' : 'This PC'}</th>${bat ? '<th>On battery</th>' : ''}<th>Status</th></tr></thead><tbody>`;
     h2 += row('standby', 'Standby mode', 'What the PC does when it rests: Sleep keeps your work in memory and uses a little power; Hibernate saves it to disk and uses none.', both(pwChoiceSelect('standby', mode, modeChoices, false, 'Standby mode')));
     h2 += row('standbyAfter', 'Standby when idle', mode === 'mixed' ? 'Choose a Standby mode first.' : `Goes to ${modeWord.toLowerCase()} after this long without use.`, pairCells('standbyAfter', s => pwTimeSelect('standbyAfter', s, f.standbyAfter[s], mode === 'mixed')));
     const sleepNote = pwSplit(f.sleep) ? 'Windows blocks it only ' + (f.sleep.ac === 'blocked' ? 'plugged in' : 'on battery') + '. Choose Sleep, then Hibernate again, to block it on both.' : mode === 'hibernate' ? 'Blocked with Hibernate, so the PC never sleeps by itself.' : '';
@@ -2852,7 +2859,7 @@
       ${s.setupId ? '<button id="brDelSetup" class="small ghost danger">Delete setup</button>' : ''}
       <span class="spacer"></span><span class="muted small">A setup keeps the browser and the reminders. The start page is chosen on each PC.</span></div></div>`;
     h += `<table class="items power"><colgroup><col class="c-pwname"><col><col class="c-pwmark"></colgroup>
-      <thead><tr><th>Setting</th><th>This PC</th><th></th></tr></thead><tbody>`;
+      <thead><tr><th>Setting</th><th>This PC</th><th>Status</th></tr></thead><tbody>`;
     const b = r.browsers.find(x => x.kind === f.browser);
     const cur = id => (r.current[id] && r.current[id].name) || 'nothing set';
     const defNote = `Opens web links, .htm and .html files, and PDFs. Now: web links open in ${cur('http')}, PDFs in ${cur('.pdf')}. ` +

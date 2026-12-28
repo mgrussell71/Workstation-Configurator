@@ -149,6 +149,8 @@ table.items col.c-act { width: 330px; }
 table.items td.meta { white-space: normal !important; }
 /* A box's title sits on the soft accent; the titles of columns are in the accent itself. */
 table.items thead th { text-align: left; background: var(--change-soft); padding: 8px 10px; font-weight: 600; font-size: var(--box); }
+table.items thead th.colhead { color: var(--change); font-weight: 700; font-size: var(--small); vertical-align: middle; }
+table.items thead th.actions { text-align: right; }
 table.items.folders thead th, table.items.paths thead th { color: var(--change); font-weight: 700; font-size: var(--small); }
 table.items td { padding: 7px 10px; border-top: 1px solid var(--line); vertical-align: top; }
 table.items tr.item:hover td { background: var(--hover); }
